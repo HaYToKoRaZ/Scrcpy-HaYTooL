@@ -1,0 +1,20 @@
+# Rust build artifacts & compiled binaries
+src/target/
+**/target/
+*.exe
+
+# Local runtime folder (EXEs, personal configs, scrcpy binaries, screenshots)
+main/
+
+# Local agent tooling, skills, backups, and locks
+.agents/
+skills-lock.json
+
+# Website lives on the dedicated `websites` branch
+websites/
+hyperframes/
+
+# Local recordings and logs
+*.wav
+*.log
+*.bak

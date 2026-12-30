@@ -1,0 +1,43 @@
+use crate::app::SettingsApp;
+use crate::theme::{muted_color, ok_color};
+use eframe::egui;
+use haytool_scrcpy_core::i18n::Texts;
+
+pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
+    let txt = Texts::new(app.cfg.language);
+    let v = ctx.style().visuals.clone();
+
+    egui::TopBottomPanel::bottom("status_bar")
+        .frame(
+            egui::Frame::none()
+                .fill(v.window_fill)
+                .stroke(egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
+                .inner_margin(egui::Margin::symmetric(12.0, 4.0)),
+        )
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let (icon, color) = if app.status_is_err {
+                    ("✖", ui.visuals().error_fg_color)
+                } else {
+                    ("●", ok_color(ui))
+                };
+                ui.label(egui::RichText::new(icon).color(color));
+                ui.colored_label(color, &app.status_msg);
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let vis = app.cfg.visible_jumplist_count();
+                    let total = app.cfg.profiles.len();
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "v{} | HaYTooL-Scrcpy.json | {}{}",
+                            haytool_scrcpy_core::updater::APP_VERSION,
+                            txt.status_profile_count(vis, total),
+                            app.scrcpy_version
+                        ))
+                        .size(11.5)
+                        .color(muted_color(ui)),
+                    );
+                });
+            });
+        });
+}
