@@ -32,7 +32,7 @@ A lightweight Rust launcher and settings manager for **scrcpy** on Windows 10/11
 - **Native Rust scrcpy updater:** No `.ps1` required at runtime. Downloads the latest `Genymobile/scrcpy` Windows release directly from GitHub into `main/bin/scrcpy/`.
 - **6 themes & crisp Segoe UI rendering:** `System`, `Dark`, `Light`, `YouTube`, `Discord`, and `Matrix`. Theme, language, and window size/position are automatically saved in `HaYTooL-Scrcpy.json`.
 - **Local network ADB scanner:** Scans your `/24` LAN for open ADB ports (`5555` + custom port) and fills IP/Port with one click.
-- **Built-in APK & App Manager (ADB):** Install APKs, search installed packages, open, force-stop, clear data, freeze/unfreeze, or uninstall apps.
+- **Built-in APK & App Manager (ADB):** Install APKs, combine Source + State filters (`User`/`System` + `Enabled`/`Frozen`), open, force-stop, clear data, freeze/unfreeze, uninstall apps, and take PNG screenshots.
 - **Bilingual UI (EN / TR)** with flag buttons and hover tooltips on every control.
 
 > **Note on Jump List grouping:** Windows 11 restricts `ICustomDestinationList::AppendCategory` for non-file-handler executables (`0x80070005`). Items are registered via `AddUserTasks` and sorted by group name under **Tasks**.
@@ -43,7 +43,7 @@ A lightweight Rust launcher and settings manager for **scrcpy** on Windows 10/11
 - `src/` — Rust Cargo workspace (`crates/core`, `crates/launcher`, `crates/settings`).
 - `icons/` — Application & device profile icons.
 - `assets/badges/` — Self-hosted SVG badges, flag icons, and animated previews.
-- Releases provide compiled Windows & Linux archives with the latest `scrcpy` bundled and `SHA256SUMS.txt`.
+- Releases provide Windows portable ZIP, Windows Setup installer (`.exe`), Linux `.AppImage` (with latest `scrcpy` bundled), and `SHA256SUMS.txt`.
 
 ### Build
 ```powershell
@@ -71,7 +71,7 @@ Windows 10/11 için hafif, Rust ile geliştirilmiş **scrcpy** başlatıcısı v
 - **PS1'siz yerel scrcpy güncelleyici:** Çalışma zamanında `.ps1` gerektirmez; en güncel `Genymobile/scrcpy` Windows sürümünü doğrudan GitHub'dan `main/bin/scrcpy/` içine indirir.
 - **6 tema ve keskin `Segoe UI` fontu:** `Sistem`, `Koyu`, `Açık`, `YouTube`, `Discord` ve `Matrix`. Tema, dil, pencere boyutu ve konumu `HaYTooL-Scrcpy.json` dosyasına otomatik kaydedilir.
 - **Yerel ağ ADB taraması:** Aynı ağdaki açık ADB portlarını (`5555` + seçili port) tarar ve tek tıkla IP:Port doldurur.
-- **ADB APK ve Uygulama Yöneticisi:** APK yükleme, paket arama, açma, durdurma, veri silme, **dondurma/çözme** ve onaylı kaldırma.
+- **ADB APK ve Uygulama Yöneticisi:** APK yükleme, Kaynak + Durum (`Kullanıcı`/`Sistem` + `Aktif`/`Donmuş`) birleşik filtre, açma, durdurma, veri silme, **dondurma/çözme**, onaylı kaldırma ve ekran görüntüsü alma.
 - **Türkçe / İngilizce bayraklı dil desteği** ve tüm kontrollerde hover ipuçları.
 
 > **Jump List gruplama notu:** Windows 11, dosya ilişkilendirmesi olmayan uygulamalarda `AppendCategory` çağrısını `0x80070005` ile engellediği için profiller `AddUserTasks` altında **Grup** adına göre bir arada sıralanır.

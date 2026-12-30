@@ -79,6 +79,16 @@ impl SettingsApp {
         let scrcpy_version = get_scrcpy_version(&cfg, &base_dir);
         let selected = cfg.profiles.iter().position(|p| p.is_default).unwrap_or(0);
 
+        // Silent non-blocking update check on startup
+        let (tx, rx) = mpsc::channel();
+        let repo = cfg.app_update_repo.clone();
+        let ctx_c = cc.egui_ctx.clone();
+        thread::spawn(move || {
+            let info = updater::check_app_update(&repo);
+            let _ = tx.send(BgEvent::AppUpdate(info));
+            ctx_c.request_repaint();
+        });
+
         Self {
             base_dir,
             cfg,
@@ -92,7 +102,7 @@ impl SettingsApp {
             tab: ActiveTab::Profile,
             editor_tab: EditorSubTab::General,
             busy: false,
-            rx: None,
+            rx: Some(rx),
             discovered_hosts: Vec::new(),
             adb_devices: Vec::new(),
             selected_device: String::new(),

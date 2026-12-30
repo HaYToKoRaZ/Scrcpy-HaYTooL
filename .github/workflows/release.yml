@@ -28,14 +28,14 @@ jobs:
         working-directory: src
         run: cargo test
 
-      - name: Build release binaries (Windows)
+      - name: Build release binaries (Windows, with icons & PE metadata via winres)
         working-directory: src
         run: cargo build --release
 
       - name: Package Windows portable zip with latest scrcpy
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else { "v1.1.0" }
+          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else { "v1.2.0" }
           $dist = Join-Path $PWD "dist-win"
           New-Item -ItemType Directory -Force -Path "$dist\bin\scrcpy" | Out-Null
           Copy-Item "src\target\release\Scrcpy-HaYTooL.exe" "$dist\Scrcpy-HaYTooL.exe" -Force
@@ -56,11 +56,61 @@ jobs:
           $outZip = "Scrcpy-HaYTooL-$tag-windows-x64-portable.zip"
           Compress-Archive -Path "$dist\*" -DestinationPath $outZip -Force
 
-      - name: Upload Windows artifact
+      - name: Build Windows Setup Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else { "v1.2.0" }
+          $ver = $tag.TrimStart("v")
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress | Out-Null
+            $isccPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          } else {
+            $isccPath = $iscc.Source
+          }
+
+          $iss = @"
+          [Setup]
+          AppName=Scrcpy HaYTooL
+          AppVersion=$ver
+          AppPublisher=HaYTooL
+          AppPublisherURL=https://haytokoraz.github.io/Scrcpy-HaYTooL/
+          DefaultDirName={autopf}\Scrcpy HaYTooL
+          DefaultGroupName=Scrcpy HaYTooL
+          UninstallDisplayIcon={app}\Scrcpy-HaYTooL.exe
+          SetupIconFile=icons\icons8.ico
+          OutputDir=.
+          OutputBaseFilename=Scrcpy-HaYTooL-$tag-windows-x64-setup
+          Compression=lzma2
+          SolidCompression=yes
+          ArchitecturesInstallIn64BitMode=x64compatible
+          PrivilegesRequired=lowest
+
+          [Tasks]
+          Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional icons:"; Flags: unchecked
+
+          [Files]
+          Source: "dist-win\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{group}\Scrcpy HaYTooL"; Filename: "{app}\Scrcpy-HaYTooL.exe"; IconFilename: "{app}\icons\icons8.ico"
+          Name: "{group}\Scrcpy HaYTooL Settings"; Filename: "{app}\Scrcpy-HaYTooL-Settings.exe"; IconFilename: "{app}\icons\settings.ico"
+          Name: "{autodesktop}\Scrcpy HaYTooL"; Filename: "{app}\Scrcpy-HaYTooL.exe"; IconFilename: "{app}\icons\icons8.ico"; Tasks: desktopicon
+
+          [Run]
+          Filename: "{app}\Scrcpy-HaYTooL-Settings.exe"; Description: "Launch Scrcpy HaYTooL Settings"; Flags: nowait postinstall skipifsilent
+          "@
+          Set-Content -Path "installer.iss" -Value $iss -Encoding UTF8
+          & $isccPath "installer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: windows-portable
-          path: Scrcpy-HaYTooL-*-windows-x64-portable.zip
+          name: windows-releases
+          path: |
+            Scrcpy-HaYTooL-*-windows-x64-portable.zip
+            Scrcpy-HaYTooL-*-windows-x64-setup.exe
 
   build-linux:
     runs-on: ubuntu-latest
@@ -68,10 +118,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux GUI dependencies
+      - name: Install Linux GUI & AppImage dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev libfontconfig1-dev
+          sudo apt-get install -y libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev libgtk-3-dev libfontconfig1-dev file fuse libfuse2
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -85,31 +135,52 @@ jobs:
         working-directory: src
         run: cargo build --release
 
-      - name: Package Linux tar.gz with latest scrcpy
+      - name: Package Linux AppImage with latest scrcpy
         run: |
           TAG="${{ github.ref_name }}"
-          if [[ "$TAG" != v* ]]; then TAG="v1.1.0"; fi
-          mkdir -p dist-linux/bin/scrcpy
-          cp src/target/release/Scrcpy-HaYTooL dist-linux/
-          cp src/target/release/Scrcpy-HaYTooL-Settings dist-linux/
-          cp -r icons dist-linux/
+          if [[ "$TAG" != v* ]]; then TAG="v1.2.0"; fi
+
+          APPDIR="ScrcpyHaYTooL.AppDir"
+          mkdir -p "$APPDIR/usr/bin/bin/scrcpy"
+          cp src/target/release/Scrcpy-HaYTooL "$APPDIR/usr/bin/"
+          cp src/target/release/Scrcpy-HaYTooL-Settings "$APPDIR/usr/bin/"
+          cp -r icons "$APPDIR/usr/bin/"
+          cp icons/icon.png "$APPDIR/scrcpy-haytool.png"
+          chmod +x "$APPDIR/usr/bin/Scrcpy-HaYTooL" "$APPDIR/usr/bin/Scrcpy-HaYTooL-Settings"
 
           URL=$(curl -sSL -H "User-Agent: Scrcpy-HaYTooL-CI" https://api.github.com/repos/Genymobile/scrcpy/releases/latest \
             | jq -r '.assets[] | select(.name | startswith("scrcpy-linux-x86_64-") and endswith(".tar.gz")) | .browser_download_url' | head -n1)
           if [ -n "$URL" ]; then
             curl -sSL "$URL" -o /tmp/scrcpy-linux.tar.gz
             tar -xzf /tmp/scrcpy-linux.tar.gz -C /tmp
-            cp -r /tmp/scrcpy-linux-x86_64-*/* dist-linux/bin/scrcpy/
+            cp -r /tmp/scrcpy-linux-x86_64-*/* "$APPDIR/usr/bin/bin/scrcpy/"
           fi
 
-          chmod +x dist-linux/Scrcpy-HaYTooL dist-linux/Scrcpy-HaYTooL-Settings
-          tar -czf "Scrcpy-HaYTooL-${TAG}-linux-x64.tar.gz" -C dist-linux .
+          cat > "$APPDIR/ScrcpyHaYTooL.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=Scrcpy HaYTooL
+          Exec=Scrcpy-HaYTooL-Settings
+          Icon=scrcpy-haytool
+          Categories=Utility;
+          EOF
 
-      - name: Upload Linux artifact
+          cat > "$APPDIR/AppRun" <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/Scrcpy-HaYTooL-Settings" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          curl -sSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 /tmp/appimagetool "$APPDIR" "Scrcpy-HaYTooL-${TAG}-linux-x86_64.AppImage"
+
+      - name: Upload Linux AppImage artifact
         uses: actions/upload-artifact@v4
         with:
-          name: linux-x64
-          path: Scrcpy-HaYTooL-*-linux-x64.tar.gz
+          name: linux-appimage
+          path: Scrcpy-HaYTooL-*-linux-x86_64.AppImage
 
   publish-release:
     needs: [build-windows, build-linux]
@@ -131,6 +202,7 @@ jobs:
         with:
           files: |
             Scrcpy-HaYTooL-*-windows-x64-portable.zip
-            Scrcpy-HaYTooL-*-linux-x64.tar.gz
+            Scrcpy-HaYTooL-*-windows-x64-setup.exe
+            Scrcpy-HaYTooL-*-linux-x86_64.AppImage
             SHA256SUMS.txt
           generate_release_notes: true

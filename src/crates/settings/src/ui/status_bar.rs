@@ -25,6 +25,35 @@ pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
                 ui.colored_label(color, &app.status_msg);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if let Some(info) = &app.update_banner {
+                        if info.has_update {
+                            let badge_col = ui.visuals().selection.bg_fill;
+                            let btn = egui::Button::new(
+                                egui::RichText::new(format!("↑ v{}", info.latest))
+                                    .size(11.5)
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .fill(badge_col)
+                            .rounding(egui::Rounding::same(10.0));
+                            if ui
+                                .add(btn)
+                                .on_hover_text(txt.pick(
+                                    "Yeni sürüm hazır! İndirmek için tıklayın.",
+                                    "New version available! Click to open release page.",
+                                ))
+                                .clicked()
+                            {
+                                let url = if info.url.is_empty() {
+                                    "https://github.com/HaYToKoRaZ/Scrcpy-HaYTooL/releases/latest"
+                                } else {
+                                    info.url.as_str()
+                                };
+                                ctx.open_url(egui::OpenUrl::new_tab(url));
+                            }
+                        }
+                    }
+
                     let vis = app.cfg.visible_jumplist_count();
                     let total = app.cfg.profiles.len();
                     ui.label(

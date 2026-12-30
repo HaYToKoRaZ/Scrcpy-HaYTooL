@@ -18,19 +18,34 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                draw_app_logo(ui, 26.0);
-                ui.add_space(2.0);
-                ui.label(
-                    egui::RichText::new("Scrcpy HaYTooL")
-                        .size(18.0)
-                        .strong()
-                        .color(v.selection.bg_fill),
-                );
-                ui.label(
-                    egui::RichText::new(txt.pick("Ayarlar", "Settings"))
-                        .size(15.0)
-                        .color(crate::theme::muted_color(ui)),
-                );
+                let brand_resp = ui
+                    .horizontal(|ui| {
+                        draw_app_logo(ui, 26.0);
+                        ui.add_space(2.0);
+                        ui.label(
+                            egui::RichText::new("Scrcpy HaYTooL")
+                                .size(18.0)
+                                .strong()
+                                .color(v.selection.bg_fill),
+                        );
+                        ui.label(
+                            egui::RichText::new(txt.pick("Ayarlar", "Settings"))
+                                .size(15.0)
+                                .color(crate::theme::muted_color(ui)),
+                        );
+                    })
+                    .response
+                    .interact(egui::Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(txt.pick(
+                        "Web sitesini aç: https://haytokoraz.github.io/Scrcpy-HaYTooL/",
+                        "Open website: https://haytokoraz.github.io/Scrcpy-HaYTooL/",
+                    ));
+                if brand_resp.clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab(
+                        "https://haytokoraz.github.io/Scrcpy-HaYTooL/",
+                    ));
+                }
                 ui.separator();
 
                 let save_label = if app.dirty {
