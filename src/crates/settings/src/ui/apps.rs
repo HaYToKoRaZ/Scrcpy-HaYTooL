@@ -9,6 +9,7 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
     let mut trigger_refresh = false;
     let mut trigger_load_pkgs = false;
     let mut trigger_install = false;
+    let mut trigger_snapshot = false;
     let mut pending_action: Option<(String, &'static str)> = None;
 
     egui::CentralPanel::default().show(ctx, |ui| {
@@ -164,6 +165,47 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
             return;
         }
 
+        // Compact Device Monitor strip (RAM, Battery, GPU, Foreground App)
+        card_frame(ui).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if let Some(ref snap) = app.device_snapshot {
+                    let used = snap.ram_total_mb.saturating_sub(snap.ram_avail_mb);
+                    ui.label(egui::RichText::new(format!("{} {}", snap.brand, snap.model)).strong());
+                    ui.separator();
+                    ui.label(format!("Android {} (API {})", snap.android_version, snap.sdk));
+                    ui.separator();
+                    ui.label(format!("RAM: {}/{} MB", used, snap.ram_total_mb));
+                    ui.separator();
+                    ui.label(format!("{} {}", snap.battery_level, snap.battery_temp));
+                    ui.separator();
+                    ui.label(format!("GPU: {}", snap.gpu_info))
+                        .on_hover_text(txt.pick(
+                            "Adreno GPU anlık saat hızına oranla yüzde verir (düşük saat hızında oran yüksek görünebilir; video kod çözme ise VPU'da çalışır).",
+                            "Adreno GPU usage is relative to current clock frequency (idle clocks look higher; video decoding runs on the VPU).",
+                        ));
+                } else {
+                    ui.label(egui::RichText::new(txt.pick("Cihaz bilgisi için yenileyin.", "Refresh to load device stats.")).color(muted_color(ui)));
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add_enabled(!app.busy, egui::Button::new(txt.pick("📊 Donanım Yenile", "📊 Refresh Stats")))
+                        .on_hover_text("getprop / meminfo / battery / kgsl GPU / top")
+                        .clicked()
+                    {
+                        trigger_snapshot = true;
+                    }
+                });
+            });
+            if let Some(ref snap) = app.device_snapshot {
+                ui.label(
+                    egui::RichText::new(format!("{} {}", txt.pick("Açık Uygulama:", "Foreground:"), snap.foreground_app))
+                        .size(11.0)
+                        .color(muted_color(ui)),
+                );
+            }
+        });
+        ui.add_space(6.0);
+
         card_frame(ui).show(ui, |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut app.adb_filter)
@@ -290,6 +332,9 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
 
     if trigger_refresh {
         app.refresh_adb_devices(ctx);
+    }
+    if trigger_snapshot {
+        app.refresh_device_snapshot(ctx);
     }
     if trigger_load_pkgs {
         app.load_adb_packages(ctx);

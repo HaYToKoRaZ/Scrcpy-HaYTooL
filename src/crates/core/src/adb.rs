@@ -514,7 +514,36 @@ pub fn get_device_snapshot(
         };
         if let Ok(hz) = freq_raw.trim().parse::<u64>() {
             if hz > 0 {
-                return format!("{} ({} MHz)", b, hz / 1_000_000);
+                let mhz = hz / 1_000_000;
+                let max_raw = if use_su {
+                    run_adb_output(
+                        cfg,
+                        base_dir,
+                        &[
+                            "-s",
+                            serial,
+                            "shell",
+                            "su",
+                            "-c",
+                            "cat /sys/class/kgsl/kgsl-3d0/devfreq/max_freq",
+                        ],
+                    )
+                    .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                if let Ok(max_hz) = max_raw.trim().parse::<u64>() {
+                    if max_hz > 0 {
+                        let max_mhz = max_hz / 1_000_000;
+                        let pct_num: f32 = b.trim_end_matches('%').trim().parse().unwrap_or(0.0);
+                        let peak_pct = pct_num * (hz as f32 / max_hz as f32);
+                        return format!(
+                            "{} @ {}/{} MHz (~{:.0}% max)",
+                            b, mhz, max_mhz, peak_pct
+                        );
+                    }
+                }
+                return format!("{} ({} MHz)", b, mhz);
             }
         }
         b.to_string()

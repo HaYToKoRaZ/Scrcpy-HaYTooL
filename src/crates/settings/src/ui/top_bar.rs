@@ -172,22 +172,11 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
                 ui.selectable_value(&mut app.tab, ActiveTab::Profile, txt.tab_profile())
                     .on_hover_text(txt.pick("Cihaz profilleri ve scrcpy başlatma seçeneklerini düzenler.", "Edit device profiles and scrcpy launch options."));
                 if ui
-                    .selectable_value(&mut app.tab, ActiveTab::Apps, txt.tab_apps())
-                    .on_hover_text(txt.pick("ADB ile APK yükleme, kaldırma ve uygulama kontrolü.", "Install, uninstall, and manage apps via ADB."))
+                    .selectable_value(&mut app.tab, ActiveTab::Apps, txt.pick("📦 APK ve Sistem (ADB)", "📦 APK & System (ADB)"))
+                    .on_hover_text(txt.pick("Cihaz bilgisi, RAM/GPU/Pil, çalışan süreçler, APK yükleme ve uygulama yönetimi.", "Device info, RAM/GPU/Battery, running processes, APK install, and app manager."))
                     .clicked()
                 {
                     app.refresh_adb_devices(ctx);
-                }
-                if ui
-                    .selectable_value(&mut app.tab, ActiveTab::Monitor, txt.pick("📊 Sistem İzleme", "📊 Device Monitor"))
-                    .on_hover_text(txt.pick("Cihaz özellikleri, RAM, pil, GPU, ön plan uygulaması ve çalışan süreçler.", "Device specs, RAM, battery, GPU, foreground app, and running processes."))
-                    .clicked()
-                {
-                    if app.selected_device.is_empty() {
-                        app.refresh_adb_devices(ctx);
-                    } else {
-                        app.refresh_device_snapshot(ctx);
-                    }
                 }
             });
         });

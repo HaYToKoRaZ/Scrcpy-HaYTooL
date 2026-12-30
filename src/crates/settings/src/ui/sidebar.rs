@@ -265,7 +265,7 @@ pub fn render_sidebar(app: &mut SettingsApp, ctx: &egui::Context) {
             if toggled_dirty {
                 app.dirty = true;
             }
-            if profile_switched && (app.tab == crate::app::ActiveTab::Apps || app.tab == crate::app::ActiveTab::Monitor) {
+            if profile_switched && app.tab == crate::app::ActiveTab::Apps {
                 app.device_snapshot = None;
                 app.sync_apps_device_to_profile(ctx);
             }

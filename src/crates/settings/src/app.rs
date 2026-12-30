@@ -16,7 +16,6 @@ use std::thread;
 pub enum ActiveTab {
     Profile,
     Apps,
-    Monitor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -684,7 +683,6 @@ impl eframe::App for SettingsApp {
         match self.tab {
             ActiveTab::Profile => ui::editor::render_editor(self, ctx),
             ActiveTab::Apps => ui::apps::render_apps_tab(self, ctx),
-            ActiveTab::Monitor => ui::monitor::render_monitor_tab(self, ctx),
         }
     }
 
