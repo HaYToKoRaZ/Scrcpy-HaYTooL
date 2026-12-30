@@ -278,6 +278,51 @@ pub fn run_adb_reset(cfg: &AppConfig, base_dir: &Path) -> Result<String, String>
     }
 }
 
+/// Runs an external automation hook command safely without shell string concatenation.
+pub fn run_hook_command(raw: &str, base_dir: &Path) -> Result<(), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    let parts = split_args_safe(trimmed);
+    let Some((program, rest)) = parts.split_first() else {
+        return Ok(());
+    };
+    let mut cmd = Command::new(program);
+    cmd.args(rest).current_dir(base_dir);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.status()
+        .map_err(|e| format!("Otomasyon komutu çalıştırılamadı ({}): {}", program, e))?;
+    Ok(())
+}
+
+fn has_hooks(profile: &Profile) -> bool {
+    !profile.pre_launch_cmd.trim().is_empty()
+        || !profile.post_exit_cmd.trim().is_empty()
+        || !profile.audio_device_id.trim().is_empty()
+        || !profile.audio_output_on_launch.trim().is_empty()
+        || !profile.audio_output_on_exit.trim().is_empty()
+}
+
+/// Non-blocking launcher for GUI callers: runs pre/post monitor & audio hooks on a background thread
+/// so the Settings window never freezes while waiting for scrcpy to exit.
+pub fn launch_profile_bg(cfg: &AppConfig, profile: &Profile, base_dir: &Path) -> Result<(), String> {
+    if !has_hooks(profile) {
+        return launch_profile(cfg, profile, base_dir);
+    }
+    let cfg_c = cfg.clone();
+    let prof_c = profile.clone();
+    let base_c = base_dir.to_path_buf();
+    std::thread::spawn(move || {
+        let _ = launch_profile(&cfg_c, &prof_c, &base_c);
+    });
+    Ok(())
+}
+
 pub fn launch_profile(cfg: &AppConfig, profile: &Profile, base_dir: &Path) -> Result<(), String> {
     match profile.kind {
         ProfileKind::AdbReset => {
@@ -316,6 +361,25 @@ pub fn launch_profile(cfg: &AppConfig, profile: &Profile, base_dir: &Path) -> Re
             if !scrcpy.exists() {
                 return Err(format!("scrcpy.exe bulunamadı: {}", scrcpy.display()));
             }
+
+            // Pre-launch automation: optional monitor enable + global audio output switch + settle delay
+            let audio_is_per_app = profile
+                .audio_output_on_launch
+                .to_ascii_lowercase()
+                .contains("/setappdefault");
+            let _ = run_hook_command(&profile.pre_launch_cmd, base_dir);
+            if !audio_is_per_app {
+                let _ = run_hook_command(&profile.audio_output_on_launch, base_dir);
+            }
+            if (!profile.pre_launch_cmd.trim().is_empty()
+                || (!audio_is_per_app && !profile.audio_output_on_launch.trim().is_empty()))
+                && profile.pre_launch_delay_ms > 0
+            {
+                std::thread::sleep(std::time::Duration::from_millis(
+                    profile.pre_launch_delay_ms as u64,
+                ));
+            }
+
             let args = build_scrcpy_args(profile, base_dir);
             let mut cmd = Command::new(&scrcpy);
             cmd.args(&args).current_dir(scrcpy_dir_path(cfg, base_dir));
@@ -338,6 +402,30 @@ pub fn launch_profile(cfg: &AppConfig, profile: &Profile, base_dir: &Path) -> Re
                 &cfg.app_user_model_id,
                 base_dir,
             );
+
+            // Native zero-dependency per-app audio routing (no external exe needed!)
+            if !profile.audio_device_id.trim().is_empty() {
+                let pid = child.id();
+                let dev_id = profile.audio_device_id.clone();
+                let _ = crate::audio::set_app_default_audio_endpoint(pid, &dev_id);
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                let _ = crate::audio::set_app_default_audio_endpoint(pid, &dev_id);
+            }
+
+            // Per-app audio routing (/SetAppDefault) must run after scrcpy creates its audio session
+            if audio_is_per_app {
+                std::thread::sleep(std::time::Duration::from_millis(1200));
+                let _ = run_hook_command(&profile.audio_output_on_launch, base_dir);
+            }
+
+            // Post-exit automation: keep tiny launcher alive at 0 CPU until scrcpy exits, then restore
+            if !profile.post_exit_cmd.trim().is_empty()
+                || !profile.audio_output_on_exit.trim().is_empty()
+            {
+                let _ = child.wait();
+                let _ = run_hook_command(&profile.post_exit_cmd, base_dir);
+                let _ = run_hook_command(&profile.audio_output_on_exit, base_dir);
+            }
             Ok(())
         }
     }
@@ -363,6 +451,148 @@ pub fn get_scrcpy_version(cfg: &AppConfig, base_dir: &Path) -> String {
         }
         Err(_) => "Okunamadı".to_string(),
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct MonitorInfo {
+    pub index: usize,
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub is_primary: bool,
+}
+
+impl MonitorInfo {
+    pub fn label(&self, tr: bool) -> String {
+        let pos = if self.is_primary {
+            if tr { "Ana" } else { "Primary" }
+        } else if self.y < 0 {
+            if tr { "Üstte" } else { "Top" }
+        } else if self.y > 0 {
+            if tr { "Altta" } else { "Bottom" }
+        } else if self.x < 0 {
+            if tr { "Solda" } else { "Left" }
+        } else {
+            if tr { "Sağda" } else { "Right" }
+        };
+        format!(
+            "Monitör {} ({}×{}, {})",
+            self.index, self.width, self.height, pos
+        )
+    }
+}
+
+#[cfg(windows)]
+pub fn list_monitors() -> Vec<MonitorInfo> {
+    use windows::Win32::Foundation::{BOOL, LPARAM, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    };
+
+    unsafe extern "system" fn cb(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        data: LPARAM,
+    ) -> BOOL {
+        let vec = &mut *(data.0 as *mut Vec<MonitorInfo>);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if GetMonitorInfoW(hmon, &mut info).as_bool() {
+            let r = info.rcMonitor;
+            vec.push(MonitorInfo {
+                index: vec.len() + 1,
+                x: r.left,
+                y: r.top,
+                width: r.right - r.left,
+                height: r.bottom - r.top,
+                is_primary: (info.dwFlags & 1) != 0,
+            });
+        }
+        BOOL(1)
+    }
+
+    let mut out: Vec<MonitorInfo> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            HDC::default(),
+            None,
+            Some(cb),
+            LPARAM(&mut out as *mut _ as isize),
+        );
+    }
+    out
+}
+
+#[cfg(not(windows))]
+pub fn list_monitors() -> Vec<MonitorInfo> {
+    Vec::new()
+}
+
+/// Quote-aware CSV line splitter so fields like `"0.00 dB, 0.00 dB"` do not shift columns.
+pub fn split_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    for ch in line.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            ',' if !in_quotes => {
+                fields.push(std::mem::take(&mut cur));
+            }
+            _ => cur.push(ch),
+        }
+    }
+    fields.push(cur);
+    fields
+}
+
+/// Discovers Windows playback (output) devices using NirSoft SoundVolumeView.exe (`/scomma`).
+/// Works regardless of Windows display language (TR/EN/etc.) by matching `\Device\...\Render`
+/// in the language-independent Command-Line Friendly ID column.
+/// Returns `(display_label, command_target_id)` pairs.
+pub fn list_audio_outputs_svv(svv_path: &str) -> Result<Vec<(String, String)>, String> {
+    let exe = PathBuf::from(svv_path.trim().trim_matches('"'));
+    if !exe.exists() {
+        return Err(format!("SoundVolumeView.exe bulunamadı: {}", exe.display()));
+    }
+    let tmp = std::env::temp_dir().join("haytool_svv_devices.csv");
+    let mut cmd = Command::new(&exe);
+    cmd.args(["/scomma", &tmp.to_string_lossy()]);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let status = cmd
+        .status()
+        .map_err(|e| format!("SoundVolumeView.exe çalıştırılamadı: {}", e))?;
+    if !status.success() || !tmp.exists() {
+        return Err("SoundVolumeView.exe cihaz listesini dışa aktaramadı.".to_string());
+    }
+    let raw = std::fs::read(&tmp).unwrap_or_default();
+    let _ = std::fs::remove_file(&tmp);
+    let text = String::from_utf8_lossy(&raw);
+    let mut devices: Vec<(String, String)> = Vec::new();
+    for line in text.lines().skip(1) {
+        let cols = split_csv_line(line);
+        if cols.len() >= 19 {
+            let name = cols[0].trim();
+            let device_name = cols[3].trim();
+            let friendly_id = cols[18].trim();
+            let is_render_device =
+                friendly_id.contains("\\Device\\") && friendly_id.ends_with("\\Render");
+            if is_render_device && !devices.iter().any(|(_, id)| id == friendly_id) {
+                let label = if device_name.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{} — {}", name, device_name)
+                };
+                devices.push((label, friendly_id.to_string()));
+            }
+        }
+    }
+    Ok(devices)
 }
 
 #[cfg(test)]
@@ -397,6 +627,33 @@ mod tests {
         assert_eq!(
             parts,
             vec!["--max-size=1024", "--window-title=Benim Telefon"]
+        );
+    }
+
+    #[test]
+    fn parses_quoted_svv_csv_line() {
+        let line = r#"ASUS VP249,Cihaz,İşle,NVIDIA High Definition Audio,,,,Etkin,Hayır,0.00 dB,100.0%,-96.00 dB,0.00 dB,1.50 dB,2,"0.00 dB, 0.00 dB","100.0%, 100.0%",{0.0.0.00000000}.{6bb8ee5c},NVIDIA High Definition Audio\Device\ASUS VP249\Render,,,,HKEY,0x3,"2 Channel, 16 bit, 48000 Hz""#;
+        let cols = split_csv_line(line);
+        assert_eq!(cols[0], "ASUS VP249");
+        assert_eq!(cols[3], "NVIDIA High Definition Audio");
+        assert_eq!(
+            cols[18],
+            r"NVIDIA High Definition Audio\Device\ASUS VP249\Render"
+        );
+    }
+
+    #[test]
+    fn splits_quoted_hook_command() {
+        let parts = split_args_safe(
+            r#""D:\Program Files\multimonitortool-x64\MultiMonitorTool.exe" /LoadConfig "D:\Program Files\multimonitortool-x64\2monitorust.cfg""#,
+        );
+        assert_eq!(
+            parts,
+            vec![
+                r"D:\Program Files\multimonitortool-x64\MultiMonitorTool.exe",
+                "/LoadConfig",
+                r"D:\Program Files\multimonitortool-x64\2monitorust.cfg",
+            ]
         );
     }
 

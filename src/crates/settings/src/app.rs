@@ -5,7 +5,8 @@ use haytool_scrcpy_core::adb::{self, AdbDevice, DeviceSnapshot, PackageSource, P
 use haytool_scrcpy_core::config::{exe_base_dir, AppConfig, Language, Profile, ProfileKind, ThemeMode};
 use haytool_scrcpy_core::i18n::Texts;
 use haytool_scrcpy_core::netscan::{self, DiscoveredEndpoint};
-use haytool_scrcpy_core::runner::get_scrcpy_version;
+use haytool_scrcpy_core::audio::{self, AudioOutputDevice};
+use haytool_scrcpy_core::runner::{get_scrcpy_version, list_monitors, MonitorInfo};
 use haytool_scrcpy_core::updater::{self, AppUpdateInfo, UpdateResult};
 use std::path::PathBuf;
 use std::process::Command;
@@ -24,6 +25,7 @@ pub enum EditorSubTab {
     VideoCamera,
     AudioInput,
     WindowRecord,
+    Automation,
 }
 
 pub enum BgEvent {
@@ -66,6 +68,10 @@ pub struct SettingsApp {
     pub logcat_text: Option<String>,
     pub last_rect: Option<egui::Rect>,
     pub update_banner: Option<AppUpdateInfo>,
+    pub monitors: Vec<MonitorInfo>,
+    pub native_audio_devices: Vec<AudioOutputDevice>,
+    pub svv_path: String,
+    pub audio_outputs: Vec<(String, String)>,
 }
 
 impl SettingsApp {
@@ -100,6 +106,13 @@ impl SettingsApp {
             ctx_c.request_repaint();
         });
 
+        let default_svv = r"D:\Program Files\SoundVolumeView\SoundVolumeView.exe";
+        let svv_path = if std::path::Path::new(default_svv).exists() {
+            default_svv.to_string()
+        } else {
+            String::new()
+        };
+
         Self {
             base_dir,
             cfg,
@@ -126,6 +139,10 @@ impl SettingsApp {
             logcat_text: None,
             last_rect: None,
             update_banner: None,
+            monitors: list_monitors(),
+            native_audio_devices: audio::list_playback_devices().unwrap_or_default(),
+            svv_path,
+            audio_outputs: Vec::new(),
         }
     }
 

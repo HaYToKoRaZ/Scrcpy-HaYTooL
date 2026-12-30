@@ -4,7 +4,7 @@ use crate::widgets::{draw_device_icon, kind_badge};
 use eframe::egui;
 use haytool_scrcpy_core::config::ProfileKind;
 use haytool_scrcpy_core::i18n::Texts;
-use haytool_scrcpy_core::runner::launch_profile;
+use haytool_scrcpy_core::runner::launch_profile_bg;
 
 pub fn render_sidebar(app: &mut SettingsApp, ctx: &egui::Context) {
     let txt = Texts::new(app.cfg.language);
@@ -406,7 +406,7 @@ pub fn render_sidebar(app: &mut SettingsApp, ctx: &egui::Context) {
             }
             if let Some(idx) = launch_idx {
                 if let Some(p) = app.cfg.profiles.get(idx).cloned() {
-                    match launch_profile(&app.cfg, &p, &app.base_dir) {
+                    match launch_profile_bg(&app.cfg, &p, &app.base_dir) {
                         Ok(_) => app.set_ok(txt.status_launched(&p.name)),
                         Err(e) => app.set_err(e),
                     }

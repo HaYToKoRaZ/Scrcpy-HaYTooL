@@ -4,7 +4,7 @@ use crate::widgets::{draw_app_logo, flag_lang_button, icon_button, segmented_tab
 use eframe::egui;
 use haytool_scrcpy_core::config::{Language, ThemeMode};
 use haytool_scrcpy_core::i18n::Texts;
-use haytool_scrcpy_core::runner::{launch_profile, run_adb_reset};
+use haytool_scrcpy_core::runner::{launch_profile_bg, run_adb_reset};
 
 pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
     let txt = Texts::new(app.cfg.language);
@@ -111,7 +111,7 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
                 .clicked()
                 {
                     if let Some(p) = app.cfg.profiles.get(app.selected).cloned() {
-                        match launch_profile(&app.cfg, &p, &app.base_dir) {
+                        match launch_profile_bg(&app.cfg, &p, &app.base_dir) {
                             Ok(_) => app.set_ok(txt.status_launched(&p.name)),
                             Err(e) => app.set_err(e),
                         }

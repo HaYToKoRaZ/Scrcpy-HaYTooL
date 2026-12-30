@@ -195,6 +195,15 @@ pub struct Profile {
     pub extra_args: String,
     pub icon_path: String,
     pub show_console: bool,
+
+    // Monitor & Audio Output Automation hooks
+    pub pre_launch_cmd: String,
+    pub pre_launch_delay_ms: u32,
+    pub post_exit_cmd: String,
+    pub audio_device_id: String,
+    pub audio_device_name: String,
+    pub audio_output_on_launch: String,
+    pub audio_output_on_exit: String,
 }
 
 impl Default for Profile {
@@ -286,6 +295,14 @@ impl Default for Profile {
             extra_args: String::new(),
             icon_path: "icons/icons8.ico".to_string(),
             show_console: false,
+
+            pre_launch_cmd: String::new(),
+            pre_launch_delay_ms: 0,
+            post_exit_cmd: String::new(),
+            audio_device_id: String::new(),
+            audio_device_name: String::new(),
+            audio_output_on_launch: String::new(),
+            audio_output_on_exit: String::new(),
         }
     }
 }
