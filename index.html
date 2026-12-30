@@ -152,7 +152,7 @@
 
     <footer>
       <span id="foot-credit">Powered by <a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="noopener">Genymobile/scrcpy</a> · SHA256SUMS.txt included</span>
-      <span>Apache-2.0 License</span>
+      <span><a href="https://haytokoraz.github.io/" target="_blank" rel="noopener" id="foot-portal">More apps on HaYTooL Portal</a> · Apache-2.0 License</span>
     </footer>
   </div>
 
@@ -165,6 +165,7 @@
         dl: "Download Latest Release",
         gh: "View Source on GitHub",
         credit: 'Powered by <a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="noopener">Genymobile/scrcpy</a> · SHA256SUMS.txt included',
+        portal: 'More apps on HaYTooL Portal',
         cards: [
           ["Single Taskbar Icon", "All profiles group cleanly under the same Windows taskbar icon via AppUserModelID instead of spawning separate apps."],
           ["Zero CMD Windows", "Runs silently in the background. Turn on Debug CMD Window per profile whenever you need live logs."],
@@ -181,6 +182,7 @@
         dl: "Son Sürümü İndir",
         gh: "GitHub Kaynak Kodu",
         credit: '<a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="noopener">Genymobile/scrcpy</a> tabanlı · SHA256SUMS.txt dahil',
+        portal: 'Diğer uygulamalar: HaYTooL Portal',
         cards: [
           ["Tek Görev Çubuğu Simgesi", "Tüm profiller AppUserModelID ile tek simge altında toplanır; ayrı ayrı uygulamalar gibi açılmaz."],
           ["Sıfır CMD Penceresi", "Günlük kullanımda konsol penceresi açılmaz. Canlı log gerekirse profil bazlı Debug CMD seçeneğini açın."],
@@ -211,6 +213,7 @@
       document.getElementById("cta-dl").textContent = c.dl;
       document.getElementById("cta-gh").textContent = c.gh;
       document.getElementById("foot-credit").innerHTML = c.credit;
+      document.getElementById("foot-portal").textContent = c.portal;
       document.getElementById("btn-en").classList.toggle("active", lang === "en");
       document.getElementById("btn-tr").classList.toggle("active", lang === "tr");
       document.getElementById("btn-en").setAttribute("aria-pressed", String(lang === "en"));
