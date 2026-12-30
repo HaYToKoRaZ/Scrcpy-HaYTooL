@@ -533,8 +533,10 @@ pub fn combo_row(
     ui.label(egui::RichText::new(label).color(muted_color(ui))).on_hover_text(tip);
     let mut ch = false;
     let display = if val.is_empty() { default_label } else { val.as_str() };
+    let w = ui.available_width().clamp(90.0, 480.0);
     egui::ComboBox::from_id_salt(id)
-        .width(ui.available_width().max(115.0))
+        .width(w)
+        .truncate()
         .selected_text(display)
         .show_ui(ui, |ui| {
             if ui.selectable_label(val.is_empty(), default_label).clicked() {
@@ -554,7 +556,7 @@ pub fn combo_row(
     ch
 }
 
-/// Editable text field + quick-select preset dropdown (for Bitrate, FPS, etc.).
+/// Editable text field + compact preset dropdown (shows default_label as hint_text so it never overflows grid columns).
 pub fn preset_text_row(
     ui: &mut egui::Ui,
     id: &str,
@@ -566,15 +568,22 @@ pub fn preset_text_row(
 ) -> bool {
     ui.label(egui::RichText::new(label).color(muted_color(ui))).on_hover_text(tip);
     let mut ch = false;
+    let combo_w = 34.0;
+    let gap = ui.spacing().item_spacing.x;
+    let text_w = (ui.available_width() - combo_w - gap - 4.0).clamp(60.0, 480.0);
     ui.horizontal(|ui| {
-        let text_w = (ui.available_width() - 96.0).max(70.0);
         ch |= ui
-            .add(egui::TextEdit::singleline(val).desired_width(text_w))
+            .add(
+                egui::TextEdit::singleline(val)
+                    .hint_text(default_label)
+                    .margin(egui::Margin::symmetric(8.0, 5.0))
+                    .desired_width(text_w),
+            )
             .on_hover_text(tip)
             .changed();
         egui::ComboBox::from_id_salt(id)
-            .width(86.0)
-            .selected_text(if val.is_empty() { default_label } else { "..." })
+            .width(combo_w)
+            .selected_text("▾")
             .show_ui(ui, |ui| {
                 if ui.selectable_label(val.is_empty(), default_label).clicked() {
                     val.clear();

@@ -4,7 +4,7 @@ use crate::widgets::{draw_app_logo, flag_lang_button, icon_button, segmented_tab
 use eframe::egui;
 use haytool_scrcpy_core::config::{Language, ThemeMode};
 use haytool_scrcpy_core::i18n::Texts;
-use haytool_scrcpy_core::runner::{launch_profile_bg, run_adb_reset};
+use haytool_scrcpy_core::runner::{launch_profile_bg, run_adb_reset, stop_scrcpy};
 
 pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
     let txt = Texts::new(app.cfg.language);
@@ -19,6 +19,7 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
         )
         .show(ctx, |ui| {
             let panel_rect = ui.max_rect();
+            let compact = ui.available_width() < 1260.0;
             ui.horizontal(|ui| {
                 // Brand block (clickable -> project website)
                 let url = "https://haytokoraz.github.io/Scrcpy-HaYTooL/";
@@ -88,8 +89,11 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
                     });
                 });
 
-                ui.add_space(8.0);
+                if !compact {
+                    ui.add_space(8.0);
+                }
 
+                if !compact {
                 // Core actions
                 let save_label = if app.dirty {
                     txt.pick("Kaydet ●", "Save ●")
@@ -115,6 +119,34 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
                             Ok(_) => app.set_ok(txt.status_launched(&p.name)),
                             Err(e) => app.set_err(e),
                         }
+                    }
+                }
+
+                if ui
+                    .button(egui::RichText::new(txt.pick("■ Durdur", "■ Stop")).size(12.5).color(v.error_fg_color))
+                    .on_hover_text(txt.pick(
+                        "Çalışan scrcpy penceresini/oturumunu kapatır.",
+                        "Closes the running scrcpy window/session.",
+                    ))
+                    .clicked()
+                {
+                    match stop_scrcpy() {
+                        Ok(m) => app.set_ok(m),
+                        Err(e) => app.set_err(e),
+                    }
+                }
+
+                if ui
+                    .button(egui::RichText::new(txt.pick("ADB Kapat", "Kill ADB")).size(12.5))
+                    .on_hover_text(txt.pick(
+                        "Tüm ADB bağlantılarını keser ve adb.exe sunucusunu tamamen kapatır (adb disconnect + kill-server).",
+                        "Disconnects all ADB devices and kills the adb.exe server completely.",
+                    ))
+                    .clicked()
+                {
+                    match run_adb_reset(&app.cfg, &app.base_dir) {
+                        Ok(m) => app.set_ok(m),
+                        Err(e) => app.set_err(e),
                     }
                 }
 
@@ -180,6 +212,7 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
                 if app.busy {
                     ui.add(egui::Spinner::new().size(16.0));
                 }
+                }
 
                 // Right-aligned preferences: Language pills + Theme selector
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -212,6 +245,106 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
                     ui.label(egui::RichText::new(txt.pick("Tema", "Theme")).size(12.0).color(muted_color(ui)));
                 });
             });
+
+            if compact {
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    let save_label = if app.dirty {
+                        txt.pick("Kaydet ●", "Save ●")
+                    } else {
+                        txt.pick("Kaydet", "Save")
+                    };
+                    if icon_button(ui, IconKind::Save, save_label, txt.tip_save(), true, true).clicked() {
+                        app.save_and_refresh();
+                    }
+                    if icon_button(
+                        ui,
+                        IconKind::Play,
+                        txt.pick("Başlat", "Launch"),
+                        txt.tip_test_launch(),
+                        false,
+                        !app.cfg.profiles.is_empty(),
+                    )
+                    .clicked()
+                    {
+                        if let Some(p) = app.cfg.profiles.get(app.selected).cloned() {
+                            match launch_profile_bg(&app.cfg, &p, &app.base_dir) {
+                                Ok(_) => app.set_ok(txt.status_launched(&p.name)),
+                                Err(e) => app.set_err(e),
+                            }
+                        }
+                    }
+                    if ui
+                        .button(egui::RichText::new(txt.pick("■ Durdur", "■ Stop")).size(12.5).color(v.error_fg_color))
+                        .on_hover_text(txt.pick(
+                            "Çalışan scrcpy penceresini/oturumunu kapatır.",
+                            "Closes the running scrcpy window/session.",
+                        ))
+                        .clicked()
+                    {
+                        match stop_scrcpy() {
+                            Ok(m) => app.set_ok(m),
+                            Err(e) => app.set_err(e),
+                        }
+                    }
+                    if ui
+                        .button(egui::RichText::new(txt.pick("ADB Kapat", "Kill ADB")).size(12.5))
+                        .on_hover_text(txt.pick(
+                            "Tüm ADB bağlantılarını keser ve adb.exe sunucusunu tamamen kapatır.",
+                            "Disconnects all ADB devices and kills the adb.exe server completely.",
+                        ))
+                        .clicked()
+                    {
+                        match run_adb_reset(&app.cfg, &app.base_dir) {
+                            Ok(m) => app.set_ok(m),
+                            Err(e) => app.set_err(e),
+                        }
+                    }
+                    if icon_button(
+                        ui,
+                        IconKind::Camera,
+                        txt.pick("Görüntü Al", "Shot"),
+                        txt.pick("Seçili profilden PNG ekran görüntüsü alır ve açar (main\\screenshots).", "Captures a PNG screenshot from the selected profile and opens it."),
+                        false,
+                        !app.busy && !app.cfg.profiles.is_empty(),
+                    )
+                    .clicked()
+                    {
+                        if let Some(p) = app.cfg.profiles.get(app.selected).cloned() {
+                            app.take_profile_screenshot(ctx, p, true);
+                        }
+                    }
+                    ui.menu_button(
+                        egui::RichText::new(txt.pick("Araçlar...", "Tools...")).size(13.0),
+                        |ui| {
+                            ui.set_min_width(190.0);
+                            if ui.button(txt.btn_adb_reset()).on_hover_text(txt.tip_adb_reset()).clicked() {
+                                match run_adb_reset(&app.cfg, &app.base_dir) {
+                                    Ok(m) => app.set_ok(m),
+                                    Err(e) => app.set_err(e),
+                                }
+                                ui.close_menu();
+                            }
+                            if ui.add_enabled(!app.busy, egui::Button::new(txt.btn_update())).on_hover_text(txt.tip_update()).clicked() {
+                                app.start_scrcpy_update(ctx);
+                                ui.close_menu();
+                            }
+                            ui.separator();
+                            if ui.button(txt.pick("Ekran Görüntüleri Klasörü", "Screenshots Folder")).clicked() {
+                                app.open_screenshots_folder();
+                                ui.close_menu();
+                            }
+                            if ui.button(txt.btn_folder()).clicked() {
+                                app.open_folder();
+                                ui.close_menu();
+                            }
+                        },
+                    );
+                    if app.busy {
+                        ui.add(egui::Spinner::new().size(16.0));
+                    }
+                });
+            }
 
             // Single crisp bottom hairline divider (no 4-sided Win98 box)
             let _ = sidebar_fill(ui);

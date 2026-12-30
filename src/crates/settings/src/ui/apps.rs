@@ -15,6 +15,7 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
     let mut trigger_logcat = false;
     let mut toggle_cmd: Option<&'static str> = None;
     let mut boot_cmd: Option<(&'static str, String)> = None;
+    let mut set_start_app_pkg: Option<String> = None;
     let mut pull_pkg: Option<String> = None;
     let mut pending_action: Option<(String, &'static str)> = None;
 
@@ -28,7 +29,7 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
             // Top device & filter bar (clean horizontal alignment, no awkward wrap)
             card_frame(ui).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if icon_button(
                         ui,
                         IconKind::Refresh,
@@ -206,51 +207,26 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
                         .and_then(|tok| tok.split('/').next())
                         .unwrap_or_else(|| snap.foreground_app.split('/').next().unwrap_or(&snap.foreground_app));
 
-                    ui.columns(5, |cols| {
-                        stat_tile(
-                            &mut cols[0],
-                            txt.pick("CİHAZ", "DEVICE"),
-                            &format!("{} {}", snap.brand, snap.model),
-                            &format!("Android {} · API {}", snap.android_version, snap.sdk),
-                            None,
-                            None,
-                        );
-                        stat_tile(
-                            &mut cols[1],
-                            "RAM",
-                            &format!("{} / {} MB", used, snap.ram_total_mb),
-                            &format!("{} MB {}", snap.ram_avail_mb, txt.pick("boş", "free")),
-                            ram_frac,
-                            None,
-                        );
-                        stat_tile(
-                            &mut cols[2],
-                            txt.pick("PİL & ÇALIŞMA", "BATTERY & UPTIME"),
-                            &format!("{} · {}", snap.battery_level, snap.battery_temp),
-                            &snap.uptime_info,
-                            None,
-                            None,
-                        );
-                        stat_tile(
-                            &mut cols[3],
-                            "GPU",
-                            &snap.gpu_info,
-                            fg_short,
-                            None,
-                            Some(txt.pick(
-                                "Adreno GPU anlık saat hızına oranla yüzde verir (düşük saat hızında oran yüksek görünebilir; video kod çözme VPU'da çalışır).",
-                                "Adreno GPU usage is relative to current clock frequency (video decoding runs on the VPU).",
-                            )),
-                        );
-                        stat_tile(
-                            &mut cols[4],
-                            txt.pick("DEPOLAMA & EKRAN", "STORAGE & DISPLAY"),
-                            &snap.storage_info,
-                            &snap.display_info,
-                            None,
-                            None,
-                        );
-                    });
+                    if ui.available_width() >= 960.0 {
+                        ui.columns(5, |cols| {
+                            stat_tile(&mut cols[0], txt.pick("CİHAZ", "DEVICE"), &format!("{} {}", snap.brand, snap.model), &format!("Android {} · API {}", snap.android_version, snap.sdk), None, None);
+                            stat_tile(&mut cols[1], "RAM", &format!("{} / {} MB", used, snap.ram_total_mb), &format!("{} MB {}", snap.ram_avail_mb, txt.pick("boş", "free")), ram_frac, None);
+                            stat_tile(&mut cols[2], txt.pick("PİL & ÇALIŞMA", "BATTERY & UPTIME"), &format!("{} · {}", snap.battery_level, snap.battery_temp), &snap.uptime_info, None, None);
+                            stat_tile(&mut cols[3], "GPU", &snap.gpu_info, fg_short, None, Some(txt.pick("Adreno GPU anlık saat hızına oranla yüzde verir.", "Adreno GPU usage is relative to current clock frequency.")));
+                            stat_tile(&mut cols[4], txt.pick("DEPOLAMA & EKRAN", "STORAGE & DISPLAY"), &snap.storage_info, &snap.display_info, None, None);
+                        });
+                    } else {
+                        ui.columns(3, |cols| {
+                            stat_tile(&mut cols[0], txt.pick("CİHAZ", "DEVICE"), &format!("{} {}", snap.brand, snap.model), &format!("Android {} · API {}", snap.android_version, snap.sdk), None, None);
+                            stat_tile(&mut cols[1], "RAM", &format!("{} / {} MB", used, snap.ram_total_mb), &format!("{} MB {}", snap.ram_avail_mb, txt.pick("boş", "free")), ram_frac, None);
+                            stat_tile(&mut cols[2], txt.pick("PİL & ÇALIŞMA", "BATTERY & UPTIME"), &format!("{} · {}", snap.battery_level, snap.battery_temp), &snap.uptime_info, None, None);
+                        });
+                        ui.add_space(6.0);
+                        ui.columns(2, |cols| {
+                            stat_tile(&mut cols[0], "GPU", &snap.gpu_info, fg_short, None, Some(txt.pick("Adreno GPU anlık saat hızına oranla yüzde verir.", "Adreno GPU usage is relative to current clock frequency.")));
+                            stat_tile(&mut cols[1], txt.pick("DEPOLAMA & EKRAN", "STORAGE & DISPLAY"), &snap.storage_info, &snap.display_info, None, None);
+                        });
+                    }
                 } else {
                     ui.label(
                         egui::RichText::new(txt.pick("Cihaz donanım verileri yükleniyor veya yenilemeye hazır...", "Device stats loading or ready to refresh..."))
@@ -259,7 +235,7 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
                 }
 
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let en = !app.busy;
                     if icon_button(
                         ui,
@@ -524,6 +500,17 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
                                                     }
                                                     ui.separator();
                                                     if ui
+                                                        .button(txt.pick("▶ scrcpy Açılış Uygulaması Yap (--start-app)", "▶ Set as scrcpy Start App (--start-app)"))
+                                                        .on_hover_text(txt.pick(
+                                                            "Bu paketi seçili profilin 'Başlangıç Uyg.' alanına yazar; scrcpy bağlandığında otomatik açılır.",
+                                                            "Sets this package as the selected profile's Start App (--start-app) when scrcpy connects.",
+                                                        ))
+                                                        .clicked()
+                                                    {
+                                                        set_start_app_pkg = Some(pkg.clone());
+                                                        ui.close_menu();
+                                                    }
+                                                    if ui
                                                         .button(txt.pick("⚡ Açılışta Başlat (Root)", "⚡ Start on Boot (Root)"))
                                                         .on_hover_text(txt.pick(
                                                             "Root'lu cihazlarda (Magisk/KernelSU service.d) telefon/TV açılışında başlatır.\nEkran kilidi varsa kilidi açtığınız an çalışır.\nRoot'suz cihazda: TV için tvQuickActions, telefon için MacroDroid kullanın.",
@@ -666,6 +653,21 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
     }
     if let Some((act, pkg)) = boot_cmd {
         app.run_boot_script_action(ctx, act, pkg, app.boot_wifi_port);
+    }
+    if let Some(pkg) = set_start_app_pkg {
+        if let Some(p) = app.cfg.profiles.get_mut(app.selected) {
+            let pname = p.name.clone();
+            p.start_app = pkg.clone();
+            app.dirty = true;
+            app.tab = crate::app::ActiveTab::Profile;
+            app.editor_tab = crate::app::EditorSubTab::General;
+            app.set_ok(format!(
+                "{} -> '{}' ({})",
+                pkg,
+                pname,
+                txt.pick("Başlangıç Uyg. ayarlandı — Kaydet'e basın", "Start App set — click Save")
+            ));
+        }
     }
     if let Some(pkg) = pull_pkg {
         if let Some(dest) = rfd::FileDialog::new()

@@ -12,11 +12,12 @@ use haytool_scrcpy_core::runner::build_scrcpy_args;
 fn row_text(ui: &mut egui::Ui, label: &str, val: &mut String, tip: &str) -> bool {
     ui.label(egui::RichText::new(label).color(muted_color(ui)))
         .on_hover_text(tip);
+    let w = ui.available_width().clamp(80.0, 480.0);
     let ch = ui
         .add(
             egui::TextEdit::singleline(val)
                 .margin(egui::Margin::symmetric(8.0, 5.0))
-                .desired_width(f32::INFINITY),
+                .desired_width(w),
         )
         .on_hover_text(tip)
         .changed();
@@ -56,6 +57,7 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
             let mut copy_clicked = false;
             let mut preview_to_copy = String::new();
             let mut pick_icon = false;
+            let mut open_apps_for_start_app = false;
             let mut scan_port: Option<u16> = None;
             let mut connect_target: Option<(String, u16)> = None;
             let discovered = app.discovered_hosts.clone();
@@ -72,13 +74,14 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
             let p = &mut app.cfg.profiles[app.selected];
 
             // Profile hero header bar
-            ui.horizontal(|ui| {
+            // Profile hero header bar (responsive wrap on narrow windows)
+            ui.horizontal_wrapped(|ui| {
                 let (ico_rect, _) = ui.allocate_exact_size(egui::vec2(36.0, 36.0), egui::Sense::hover());
                 draw_device_icon(ui.painter(), ico_rect, &p.icon_path);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(&p.name).size(17.5).strong());
+                        ui.add(egui::Label::new(egui::RichText::new(&p.name).size(17.5).strong()).truncate());
                         kind_badge(ui, &p.kind);
                     });
                     let meta = if p.group.is_empty() {
@@ -119,10 +122,10 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
 
             ui.add_space(10.0);
 
-            // Modern segmented sub-tab bar
-            ui.horizontal(|ui| {
+            // Modern segmented sub-tab bar (wraps cleanly on narrow windows)
+            ui.horizontal_wrapped(|ui| {
                 pill_track_frame(ui).show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 3.0;
                         if segmented_tab(
                             ui,
@@ -182,6 +185,10 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
 
             ui.add_space(10.0);
 
+            egui::ScrollArea::vertical()
+                .id_salt("editor_body_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
             match app.editor_tab {
                 EditorSubTab::General => {
                     card_frame(ui).show(ui, |ui| {
@@ -261,9 +268,30 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
                                         ui.end_row();
                                     } else if p.kind == ProfileKind::Serial {
                                         changed |= row_text(ui, txt.pick("Seri No (-s)", "Serial (-s)"), &mut p.serial, txt.pick("-s <seri>: adb devices çıktısındaki cihaz kimliği.", "-s <serial>: Exact device serial from adb devices."));
-                                    } else {
-                                        changed |= row_text(ui, txt.pick("Başlangıç Uyg.", "Start App"), &mut p.start_app, txt.pick("--start-app: Bağlanınca otomatik açılacak Android paket adı.", "--start-app: Android package to launch on connect."));
                                     }
+
+                                    // Always visible for USB, Wi-Fi, and Serial profiles!
+                                    ui.label(egui::RichText::new(txt.pick("Başlangıç Uyg.", "Start App")).color(muted_color(ui)))
+                                        .on_hover_text(txt.pick("--start-app: Bağlanınca otomatik açılacak Android paket adı.", "--start-app: Android package to launch on connect."));
+                                    ui.horizontal(|ui| {
+                                        let w = (ui.available_width() - 96.0).max(80.0);
+                                        changed |= ui
+                                            .add(
+                                                egui::TextEdit::singleline(&mut p.start_app)
+                                                    .margin(egui::Margin::symmetric(8.0, 5.0))
+                                                    .desired_width(w),
+                                            )
+                                            .on_hover_text(txt.pick("Elle yazın veya sağdaki butonla APK listesinden sağ tıkla seçin.", "Type manually or click the button to pick from the APK list via right-click."))
+                                            .changed();
+                                        if ui
+                                            .button(egui::RichText::new(txt.pick("ADB'den Seç", "Pick (ADB)")).size(11.5))
+                                            .on_hover_text(txt.pick("APK ve Sistem (ADB) sekmesini açar; listede bir uygulamaya sağ tıklayıp 'scrcpy Açılış Uygulaması Yap' deyin.", "Opens APK & System (ADB); right-click any app and choose 'Set as scrcpy Start App'."))
+                                            .clicked()
+                                        {
+                                            open_apps_for_start_app = true;
+                                        }
+                                    });
+                                    ui.end_row();
 
                                     ui.label(egui::RichText::new(txt.pick("Cihaz İkonu", "Device Icon")).color(muted_color(ui)))
                                         .on_hover_text(txt.pick("Hazır cihaz ikonlarından doğrudan tıklayarak seçin veya kendi .ico dosyanızı ekleyin.", "Click a built-in device icon directly or browse for a custom .ico file."));
@@ -358,125 +386,387 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
                         });
                 }
                 EditorSubTab::VideoCamera => {
-                    ui.columns(2, |cols| {
-                        card_frame(&cols[0]).show(&mut cols[0], |ui| {
+                    let avail = ui.available_width();
+                    let two_col = avail >= 920.0;
+                    let draw_video = |ui: &mut egui::Ui, p: &mut haytool_scrcpy_core::config::Profile, changed: &mut bool| {
+                        let slot_w = ui.available_width();
+                        card_frame(ui).show(ui, |ui| {
+                            let inner_w = (slot_w - 28.0).max(200.0);
+                            ui.set_max_width(inner_w);
+                            ui.set_min_width(inner_w);
+                            let val_w = (inner_w - 130.0).max(110.0);
                             ui.label(egui::RichText::new(txt.pick("Video ve Ekran", "Video & Display")).size(14.0).strong());
                             ui.add_space(8.0);
                             egui::Grid::new("vc_vid")
                                 .num_columns(2)
                                 .spacing([12.0, 7.0])
-                                .min_col_width(115.0)
+                                .min_col_width(105.0)
+                                .max_col_width(val_w)
                                 .show(ui, |ui| {
-                                    changed |= preset_text_row(ui, "vb_pre", txt.pick("Video Bitrate (-b)", "Video Bitrate (-b)"), &mut p.video_bit_rate, &["4M", "8M", "12M", "16M", "20M", "30M", "40M", "60M"], def_lbl, txt.pick("-b: Video akış hızı. Listeden seçebilir veya elle yazabilirsiniz.", "-b: Video bitrate. Pick a preset or type manually."));
-                                    changed |= preset_text_row(ui, "ms_pre", "Max Size", &mut p.max_size, &["720", "1024", "1280", "1600", "1920", "2560"], def_lbl, txt.pick("--max-size: Görüntü uzun kenar çözünürlük sınırı.", "--max-size: Maximum video dimension."));
-                                    changed |= preset_text_row(ui, "fps_pre", "Max FPS", &mut p.max_fps, &["15", "24", "30", "60", "90", "120"], def_lbl, txt.pick("--max-fps: Saniyedeki maksimum kare hızı.", "--max-fps: Maximum frame rate."));
-                                    changed |= combo_row(ui, "vc_c", "Video Codec", &mut p.video_codec, &["h264", "h265", "av1"], def_lbl, txt.pick("--video-codec: Görüntü sıkıştırma formatı.", "--video-codec: Video compression codec."));
-                                    changed |= row_text(ui, "Codec Options", &mut p.video_codec_options, txt.pick("--video-codec-options: Kodlayıcıya özel anahtar=değer çiftleri.", "--video-codec-options: Comma-separated key=value encoder options."));
-                                    changed |= row_text(ui, "Video Encoder", &mut p.video_encoder, txt.pick("--video-encoder: Kullanılacak özel Android video kodlayıcı adı.", "--video-encoder: Specific Android MediaCodec video encoder."));
-                                    changed |= combo_row(ui, "vr_d", "Render Driver", &mut p.render_driver, &["direct3d", "opengl", "opengles2", "software"], def_lbl, txt.pick("--render-driver: PC tarafında SDL çizim motoru.", "--render-driver: SDL renderer driver on PC."));
-                                    changed |= row_text(ui, "Display ID", &mut p.display_id, txt.pick("--display-id: Çoklu ekranlı cihazlarda hedef ekran ID.", "--display-id: Target display ID for multi-display devices."));
-                                    changed |= row_text(ui, "New Display", &mut p.new_display, txt.pick("--new-display: Sanal ekran oluştur (örn. 1920x1080/240).", "--new-display: Create a virtual display (e.g. 1920x1080/240)."));
-                                    changed |= row_text(ui, "Buffer (ms)", &mut p.video_buffer, txt.pick("--video-buffer: Daha akıcı görüntü için gecikme tamponu (ms).", "--video-buffer: Buffering delay in ms for smoother video."));
+                                    *changed |= preset_text_row(ui, "vb_pre", txt.pick("Video Bitrate (-b)", "Video Bitrate (-b)"), &mut p.video_bit_rate, &["4M", "8M", "12M", "16M", "20M", "30M", "40M", "60M"], txt.pick("Varsayılan (8M)", "Default (8M)"), txt.pick("-b: Video akış hızı. Yüksek = daha net görüntü.\nVarsayılan: 8M (Wi-Fi için 8–16M, USB için 20–40M önerilir).", "-b: Video bitrate. Higher = sharper image.\nDefault: 8M (8–16M Wi-Fi, 20–40M USB recommended)."));
+                                    *changed |= preset_text_row(ui, "ms_pre", "Max Size", &mut p.max_size, &["720", "1024", "1280", "1600", "1920", "2560"], txt.pick("Varsayılan (Tam)", "Default (Native)"), txt.pick("--max-size: Görüntü uzun kenar çözünürlük sınırı.\nVarsayılan: Telefonun kendi çözünürlüğü (sınırsız).", "--max-size: Maximum video dimension.\nDefault: Device native resolution."));
+                                    *changed |= preset_text_row(ui, "fps_pre", "Max FPS", &mut p.max_fps, &["15", "24", "30", "60", "90", "120"], txt.pick("Varsayılan (Sınırsız)", "Default (Unlimited)"), txt.pick("--max-fps: Saniyedeki maksimum kare hızı.\nVarsayılan: Sınırsız (ekranın yenileme hızına göre).", "--max-fps: Maximum frame rate.\nDefault: Unlimited."));
+                                    *changed |= combo_row(ui, "vc_c", "Video Codec", &mut p.video_codec, &["h264", "h265", "av1"], txt.pick("Varsayılan (h264)", "Default (h264)"), txt.pick("--video-codec: Görüntü sıkıştırma formatı.\nVarsayılan: h264 (en uyumlu ve düşük gecikmeli).", "--video-codec: Video compression codec.\nDefault: h264 (most compatible)."));
+                                    *changed |= row_text(ui, "Codec Options", &mut p.video_codec_options, txt.pick("--video-codec-options: Kodlayıcıya özel anahtar=değer çiftleri.", "--video-codec-options: Comma-separated key=value encoder options."));
+                                    *changed |= row_text(ui, "Video Encoder", &mut p.video_encoder, txt.pick("--video-encoder: Kullanılacak özel Android video kodlayıcı adı.", "--video-encoder: Specific Android MediaCodec video encoder."));
+                                    *changed |= combo_row(ui, "vr_d", "Render Driver", &mut p.render_driver, &["direct3d", "opengl", "opengles2", "software"], def_lbl, txt.pick("--render-driver: PC tarafında SDL çizim motoru.", "--render-driver: SDL renderer driver on PC."));
+                                    *changed |= row_text(ui, "Display ID", &mut p.display_id, txt.pick("--display-id: Çoklu ekranlı cihazlarda hedef ekran ID.", "--display-id: Target display ID for multi-display devices."));
+                                    *changed |= row_text(ui, "New Display", &mut p.new_display, txt.pick("--new-display: Sanal ekran oluştur (örn. 1920x1080/240).", "--new-display: Create a virtual display (e.g. 1920x1080/240)."));
+                                    *changed |= row_text(ui, "Buffer (ms)", &mut p.video_buffer, txt.pick("--video-buffer: Daha akıcı görüntü için gecikme tamponu (ms).", "--video-buffer: Buffering delay in ms for smoother video."));
                                 });
                         });
-
-                        card_frame(&cols[1]).show(&mut cols[1], |ui| {
+                    };
+                    let draw_cam = |ui: &mut egui::Ui, p: &mut haytool_scrcpy_core::config::Profile, changed: &mut bool| {
+                        let slot_w = ui.available_width();
+                        card_frame(ui).show(ui, |ui| {
+                            let inner_w = (slot_w - 28.0).max(200.0);
+                            ui.set_max_width(inner_w);
+                            ui.set_min_width(inner_w);
+                            let val_w = (inner_w - 130.0).max(110.0);
                             ui.label(egui::RichText::new(txt.pick("Yönlendirme ve Kamera", "Orientation & Camera")).size(14.0).strong());
                             ui.add_space(8.0);
                             egui::Grid::new("vc_cam")
                                 .num_columns(2)
                                 .spacing([12.0, 7.0])
-                                .min_col_width(115.0)
+                                .min_col_width(105.0)
+                                .max_col_width(val_w)
                                 .show(ui, |ui| {
-                                    changed |= combo_row(ui, "vsrc_c", txt.pick("Video Kaynağı", "Video Source"), &mut p.video_source, &["display", "camera"], def_lbl, txt.pick("--video-source: Ekran mı yoksa kamera mı aktarılacak.", "--video-source: Forward device display or camera."));
-                                    changed |= combo_row(ui, "vori_c", txt.pick("Yakalama Yönü", "Orientation"), &mut p.orientation, &["0", "90", "180", "270", "flip0", "flip90", "flip180", "flip270"], def_lbl, txt.pick("--capture-orientation: Görüntüyü döndürür veya çevirir.", "--capture-orientation: Rotate or flip captured video."));
-                                    changed |= row_text(ui, txt.pick("Açı (--angle)", "Angle (--angle)"), &mut p.angle, txt.pick("--angle: Serbest döndürme açısı (derece).", "--angle: Free rotation angle in degrees."));
-                                    changed |= row_text(ui, "Crop", &mut p.crop, txt.pick("--crop: Görüntü kırpma alanı (Genişlik:Yükseklik:X:Y).", "--crop: Crop region as width:height:x:y."));
-                                    changed |= combo_row(ui, "cfac_c", txt.pick("Kamera Yüzü", "Camera Facing"), &mut p.camera_facing, &["front", "back", "external"], def_lbl, txt.pick("--camera-facing: Ön, arka veya harici kamera.", "--camera-facing: Front, back, or external camera."));
-                                    changed |= row_text(ui, "Camera ID", &mut p.camera_id, txt.pick("--camera-id: Kullanılacak özel kamera ID.", "--camera-id: Specific camera ID."));
-                                    changed |= row_text(ui, "Camera Size", &mut p.camera_size, txt.pick("--camera-size: Kamera çözünürlüğü (örn. 1920x1080).", "--camera-size: Camera resolution (e.g. 1920x1080)."));
-                                    changed |= preset_text_row(ui, "cfps_p", "Camera FPS", &mut p.camera_fps, &["15", "24", "30", "60"], def_lbl, txt.pick("--camera-fps: Kamera kare hızı.", "--camera-fps: Camera frame rate."));
+                                    *changed |= combo_row(ui, "vsrc_c", txt.pick("Video Kaynağı", "Video Source"), &mut p.video_source, &["display", "camera"], txt.pick("Varsayılan (display)", "Default (display)"), txt.pick("--video-source: Ekran mı yoksa kamera mı aktarılacak.\nVarsayılan: display (telefon ekranı).", "--video-source: Forward device display or camera.\nDefault: display."));
+                                    *changed |= combo_row(ui, "vori_c", txt.pick("Yakalama Yönü", "Orientation"), &mut p.orientation, &["0", "90", "180", "270", "flip0", "flip90", "flip180", "flip270"], txt.pick("Varsayılan (0°)", "Default (0°)"), txt.pick("--capture-orientation: Görüntüyü döndürür veya çevirir.\nVarsayılan: 0° (olduğu gibi).", "--capture-orientation: Rotate or flip captured video.\nDefault: 0°."));
+                                    *changed |= row_text(ui, txt.pick("Açı (--angle)", "Angle (--angle)"), &mut p.angle, txt.pick("--angle: Serbest döndürme açısı (derece).", "--angle: Free rotation angle in degrees."));
+                                    *changed |= row_text(ui, "Crop", &mut p.crop, txt.pick("--crop: Görüntü kırpma alanı (Genişlik:Yükseklik:X:Y).", "--crop: Crop region as width:height:x:y."));
+                                    *changed |= combo_row(ui, "cfac_c", txt.pick("Kamera Yüzü", "Camera Facing"), &mut p.camera_facing, &["front", "back", "external"], def_lbl, txt.pick("--camera-facing: Ön, arka veya harici kamera.", "--camera-facing: Front, back, or external camera."));
+                                    *changed |= row_text(ui, "Camera ID", &mut p.camera_id, txt.pick("--camera-id: Kullanılacak özel kamera ID.", "--camera-id: Specific camera ID."));
+                                    *changed |= row_text(ui, "Camera Size", &mut p.camera_size, txt.pick("--camera-size: Kamera çözünürlüğü (örn. 1920x1080).", "--camera-size: Camera resolution (e.g. 1920x1080)."));
+                                    *changed |= preset_text_row(ui, "cfps_p", "Camera FPS", &mut p.camera_fps, &["15", "24", "30", "60"], def_lbl, txt.pick("--camera-fps: Kamera kare hızı.", "--camera-fps: Camera frame rate."));
                                 });
                             ui.add_space(10.0);
                             ui.horizontal_wrapped(|ui| {
-                                changed |= toggle_chip(ui, &mut p.no_video, "--no-video", txt.pick("Video akışını tamamen kapatır (sadece ses için).", "Disables video forwarding (audio only)."));
-                                changed |= toggle_chip(ui, &mut p.no_video_playback, "--no-video-playback", txt.pick("Görüntüyü PC ekranında çizmeden sadece kayıt alır.", "Disables video playback window while recording."));
-                                changed |= toggle_chip(ui, &mut p.no_mipmaps, "--no-mipmaps", txt.pick("OpenGL mipmap oluşturmayı kapatır.", "Disables OpenGL mipmap generation."));
-                                changed |= toggle_chip(ui, &mut p.print_fps, "--print-fps", txt.pick("Anlık FPS bilgisini konsola yazar.", "Logs live FPS measurements."));
+                                *changed |= toggle_chip(ui, &mut p.no_video, "--no-video", txt.pick("Video akışını tamamen kapatır (sadece ses için).", "Disables video forwarding (audio only)."));
+                                *changed |= toggle_chip(ui, &mut p.no_video_playback, "--no-video-playback", txt.pick("Görüntüyü PC ekranında çizmeden sadece kayıt alır.", "Disables video playback window while recording."));
+                                *changed |= toggle_chip(
+                                    ui,
+                                    &mut p.no_mipmaps,
+                                    "--no-mipmaps",
+                                    txt.pick(
+                                        "OpenGL mipmap üretimini kapatır (yalnızca --render-driver=opengl ile etkilidir).\nAÇIK: Küçük ekranda görüntü hafif daha keskin olabilir ama kenarlarda titreme yapabilir.\nKAPALI (önerilen): Küçültülen görüntü daha yumuşak ve akıcı görünür.",
+                                        "Disables OpenGL mipmap generation (only affects --render-driver=opengl).\nON: Slightly sharper on small windows, may shimmer/alias.\nOFF (recommended): Smoother downscaled rendering.",
+                                    ),
+                                );
+                                *changed |= toggle_chip(ui, &mut p.print_fps, "--print-fps", txt.pick("Anlık FPS bilgisini konsola yazar.", "Logs live FPS measurements."));
                             });
                         });
-                    });
+                    };
+                    if two_col {
+                        ui.columns(2, |cols| {
+                            draw_video(&mut cols[0], p, &mut changed);
+                            draw_cam(&mut cols[1], p, &mut changed);
+                        });
+                    } else {
+                        draw_video(ui, p, &mut changed);
+                        ui.add_space(8.0);
+                        draw_cam(ui, p, &mut changed);
+                    }
                 }
                 EditorSubTab::AudioInput => {
                     ui.columns(2, |cols| {
+                        let slot_l = cols[0].available_width();
                         card_frame(&cols[0]).show(&mut cols[0], |ui| {
+                            let inner_w = (slot_l - 28.0).max(200.0);
+                            ui.set_max_width(inner_w);
+                            ui.set_min_width(inner_w);
+                            let val_w = (inner_w - 130.0).max(110.0);
                             ui.label(egui::RichText::new(txt.pick("Ses Ayarları", "Audio Settings")).size(14.0).strong());
                             ui.add_space(8.0);
                             egui::Grid::new("ai_aud")
                                 .num_columns(2)
                                 .spacing([12.0, 7.0])
-                                .min_col_width(115.0)
+                                .min_col_width(105.0)
+                                .max_col_width(val_w)
                                 .show(ui, |ui| {
-                                    changed |= preset_text_row(ui, "ab_pre", txt.pick("Ses Bitrate", "Audio Bitrate"), &mut p.audio_bit_rate, &["64K", "96K", "128K", "192K", "256K", "320K"], def_lbl, txt.pick("--audio-bit-rate: Ses kalitesi. Listeden seçin veya elle yazın.", "--audio-bit-rate: Audio bitrate. Pick preset or type manually."));
-                                    changed |= combo_row(ui, "asrc_c", txt.pick("Ses Kaynağı", "Audio Source"), &mut p.audio_source, &["output", "playback", "mic", "mic-unprocessed", "mic-camcorder", "mic-voice-recognition", "mic-voice-communication", "voice-call", "voice-call-uplink", "voice-call-downlink"], def_lbl, txt.pick("--audio-source: Cihazdan hangi ses kaynağının aktarılacağı.", "--audio-source: Device audio source to capture."));
-                                    changed |= combo_row(ui, "acod_c", "Audio Codec", &mut p.audio_codec, &["opus", "aac", "flac", "raw"], def_lbl, txt.pick("--audio-codec: Ses sıkıştırma formatı.", "--audio-codec: Audio codec format."));
-                                    changed |= row_text(ui, "Audio Encoder", &mut p.audio_encoder, txt.pick("--audio-encoder: Özel Android ses kodlayıcı adı.", "--audio-encoder: Specific Android audio encoder."));
-                                    changed |= row_text(ui, "Buffer (ms)", &mut p.audio_buffer, txt.pick("--audio-buffer: Ses gecikme tamponu (ms).", "--audio-buffer: Audio buffering delay in ms."));
-                                    changed |= row_text(ui, "Output Buffer", &mut p.audio_output_buffer, txt.pick("--audio-output-buffer: SDL ses çıkış tamponu (ms).", "--audio-output-buffer: SDL audio output buffer size in ms."));
+                                    changed |= preset_text_row(
+                                        ui,
+                                        "ab_pre",
+                                        txt.pick("Ses Bitrate", "Audio Bitrate"),
+                                        &mut p.audio_bit_rate,
+                                        &["64K", "96K", "128K", "192K", "256K", "320K"],
+                                        txt.pick("Varsayılan (128K)", "Default (128K)"),
+                                        txt.pick(
+                                            "Ses kalitesini belirler. Sayı büyüdükçe ses netleşir ama biraz daha fazla internet/CPU kullanır.\nVarsayılan: Boş (128K) — günlük kullanım için idealdir.",
+                                            "Sets audio quality. Higher = clearer sound, slightly more bandwidth.\nDefault: Empty (128K) — ideal for everyday use.",
+                                        ),
+                                    );
+                                    changed |= combo_row(
+                                        ui,
+                                        "asrc_c",
+                                        txt.pick("Ses Kaynağı", "Audio Source"),
+                                        &mut p.audio_source,
+                                        &["output", "playback", "mic", "mic-unprocessed", "mic-camcorder", "mic-voice-recognition", "mic-voice-communication", "voice-call", "voice-call-uplink", "voice-call-downlink"],
+                                        txt.pick("Varsayılan (output)", "Default (output)"),
+                                        txt.pick(
+                                            "Telefondan hangi sesin PC'ye geleceğini seçer.\n• output (Varsayılan): Telefonun tüm normal sesleri (video, oyun vb.).\n• mic: Telefonun mikrofonu.\n• voice-call: Telefon görüşmesi sesi (her cihazda çalışmayabilir).",
+                                            "Chooses which device audio is sent to your PC.\n• output (Default): Normal device audio (videos, games).\n• mic: Device microphone.\n• voice-call: Phone call audio (device-dependent).",
+                                        ),
+                                    );
+                                    changed |= combo_row(
+                                        ui,
+                                        "acod_c",
+                                        "Audio Codec",
+                                        &mut p.audio_codec,
+                                        &["opus", "aac", "flac", "raw"],
+                                        txt.pick("Varsayılan (opus)", "Default (opus)"),
+                                        txt.pick(
+                                            "Sesin nasıl sıkıştırılacağını seçer.\nVarsayılan: Boş (opus) — en düşük gecikme ve iyi kalite. Değiştirmenize genelde gerek yoktur.",
+                                            "Audio compression format.\nDefault: Empty (opus) — lowest latency and great quality. Usually leave empty.",
+                                        ),
+                                    );
+                                    changed |= row_text(
+                                        ui,
+                                        "Audio Encoder",
+                                        &mut p.audio_encoder,
+                                        txt.pick(
+                                            "Telefondaki belirli bir ses kodlayıcıyı zorla seçer.\nVarsayılan: Boş (en iyisini otomatik seçer). Sorun yoksa boş bırakın.",
+                                            "Forces a specific Android audio encoder.\nDefault: Empty (auto-select). Leave empty unless troubleshooting.",
+                                        ),
+                                    );
+                                    changed |= row_text(
+                                        ui,
+                                        "Buffer (ms)",
+                                        &mut p.audio_buffer,
+                                        txt.pick(
+                                            "Ses kesik kesik geliyorsa küçük bir bekleme süresi ekler (örn. 50 veya 100 ms).\nVarsayılan: Boş (50 ms). Seste takılma yoksa boş bırakın.",
+                                            "Adds a small audio buffer if sound stutters (e.g. 50 or 100 ms).\nDefault: Empty (50 ms). Leave empty if audio is smooth.",
+                                        ),
+                                    );
+                                    changed |= row_text(
+                                        ui,
+                                        "Output Buffer",
+                                        &mut p.audio_output_buffer,
+                                        txt.pick(
+                                            "PC tarafındaki ses çıkış tamponu (ms).\nVarsayılan: Boş. Seste çıtırtı yoksa değiştirmeyin.",
+                                            "PC-side audio output buffer size (ms).\nDefault: Empty. Leave empty unless you hear crackling.",
+                                        ),
+                                    );
                                 });
                             ui.add_space(10.0);
                             ui.horizontal_wrapped(|ui| {
-                                changed |= toggle_chip(ui, &mut p.no_audio, "--no-audio", txt.pick("Ses aktarımını tamamen kapatır.", "Disables audio forwarding."));
-                                changed |= toggle_chip(ui, &mut p.require_audio, "--require-audio", txt.pick("Ses başlatılamazsa scrcpy'yi durdurur.", "Fails if audio forwarding cannot start."));
-                                changed |= toggle_chip(ui, &mut p.audio_dup, "--audio-dup", txt.pick("Sesi hem telefonda hem PC'de çalmaya devam eder.", "Keeps playing audio on the device too."));
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.no_audio,
+                                    "--no-audio",
+                                    txt.pick(
+                                        "Telefondan PC'ye ses aktarımını tamamen kapatır.\nNe zaman açılır: Sadece görüntü istiyorsanız veya ses sorun çıkarıyorsa.\nVarsayılan: KAPALI (ses açık).",
+                                        "Turns off all audio forwarding from phone to PC.\nUse when: You only want video.\nDefault: OFF (audio enabled).",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.require_audio,
+                                    "--require-audio",
+                                    txt.pick(
+                                        "Ses başlatılamazsa scrcpy'nin açılmamasını sağlar.\nNe zaman açılır: Ses kaydı alırken sessiz video oluşmasın istiyorsanız.\nVarsayılan: KAPALI.",
+                                        "Prevents scrcpy from starting if audio fails.\nUse when: Recording audio is mandatory.\nDefault: OFF.",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.audio_dup,
+                                    "--audio-dup",
+                                    txt.pick(
+                                        "Sesi PC'ye gönderirken telefon hoparlöründen de çalmaya devam eder (Android 13+).\nVarsayılan: KAPALI (ses sadece PC'den gelir).",
+                                        "Keeps playing audio on the phone speaker while forwarding to PC (Android 13+).\nDefault: OFF (audio plays on PC only).",
+                                    ),
+                                );
                             });
                         });
 
+                        let slot_r = cols[1].available_width();
                         card_frame(&cols[1]).show(&mut cols[1], |ui| {
+                            let inner_w = (slot_r - 28.0).max(200.0);
+                            ui.set_max_width(inner_w);
+                            ui.set_min_width(inner_w);
+                            let val_w = (inner_w - 130.0).max(110.0);
                             ui.label(egui::RichText::new(txt.pick("Giriş ve Pano", "Input & Clipboard")).size(14.0).strong());
                             ui.add_space(8.0);
                             egui::Grid::new("ai_inp")
                                 .num_columns(2)
                                 .spacing([12.0, 7.0])
-                                .min_col_width(115.0)
+                                .min_col_width(105.0)
+                                .max_col_width(val_w)
                                 .show(ui, |ui| {
-                                    changed |= combo_row(ui, "kbd_c", txt.pick("Klavye", "Keyboard"), &mut p.keyboard_mode, &["disabled", "sdk", "uhid", "aoa"], def_lbl, txt.pick("--keyboard: Klavye simülasyon modu.", "--keyboard: Keyboard simulation mode."));
-                                    changed |= combo_row(ui, "mse_c", txt.pick("Fare", "Mouse"), &mut p.mouse_mode, &["disabled", "sdk", "uhid", "aoa"], def_lbl, txt.pick("--mouse: Fare simülasyon modu.", "--mouse: Mouse simulation mode."));
-                                    changed |= combo_row(ui, "gmp_c", "Gamepad", &mut p.gamepad_mode, &["disabled", "uhid", "aoa"], def_lbl, txt.pick("--gamepad: Oyun kolu simülasyon modu.", "--gamepad: Gamepad simulation mode."));
-                                    changed |= row_text(ui, "Mouse Bind", &mut p.mouse_bind, txt.pick("--mouse-bind: Sağ/orta/yan tuş kısayol ataması (örn. bhsn:++++).", "--mouse-bind: Mouse button bindings (e.g. bhsn:++++)."));
-                                    changed |= combo_row(ui, "smod_c", "Shortcut Mod", &mut p.shortcut_mod, &["lalt", "ralt", "lctrl", "rctrl", "lsuper", "rsuper"], def_lbl, txt.pick("--shortcut-mod: scrcpy kısayol tuşu (MOD).", "--shortcut-mod: Modifier key for scrcpy shortcuts."));
+                                    changed |= combo_row(
+                                        ui,
+                                        "kbd_c",
+                                        txt.pick("Klavye", "Keyboard"),
+                                        &mut p.keyboard_mode,
+                                        &["disabled", "sdk", "uhid", "aoa"],
+                                        txt.pick("Varsayılan (sdk)", "Default (sdk)"),
+                                        txt.pick(
+                                            "PC klavyesiyle telefonda nasıl yazı yazılacağını seçer.\n• sdk (Varsayılan): Normal kullanım için en kolayı.\n• uhid: Fiziksel USB klavye gibi davranır (Türkçe karakterler ve oyunlar için iyi).\n• disabled: Klavyeyi kapatır.",
+                                            "How your PC keyboard types on the phone.\n• sdk (Default): Easiest for everyday use.\n• uhid: Acts like a physical USB keyboard (great for games/layouts).\n• disabled: Turns keyboard off.",
+                                        ),
+                                    );
+                                    changed |= combo_row(
+                                        ui,
+                                        "mse_c",
+                                        txt.pick("Fare", "Mouse"),
+                                        &mut p.mouse_mode,
+                                        &["disabled", "sdk", "uhid", "aoa"],
+                                        txt.pick("Varsayılan (sdk)", "Default (sdk)"),
+                                        txt.pick(
+                                            "PC faresinin telefonda nasıl çalışacağını seçer.\n• sdk (Varsayılan): Normal dokunma gibi çalışır.\n• uhid: Telefonda gerçek fare imleci çıkar (oyun/masaüstü modu için).\n• disabled: Fareyi kapatır.",
+                                            "How your PC mouse controls the phone.\n• sdk (Default): Normal touch control.\n• uhid: Shows a real mouse cursor (games/desktop mode).\n• disabled: Turns mouse off.",
+                                        ),
+                                    );
+                                    changed |= combo_row(
+                                        ui,
+                                        "gmp_c",
+                                        "Gamepad",
+                                        &mut p.gamepad_mode,
+                                        &["disabled", "uhid", "aoa"],
+                                        txt.pick("Varsayılan (Kapalı)", "Default (Off)"),
+                                        txt.pick(
+                                            "PC'ye takılı oyun kolunu telefona bağlar.\nVarsayılan: Boş (kapalı). Oyun kolu kullanıyorsanız 'uhid' seçin.",
+                                            "Forwards a PC game controller to the phone.\nDefault: Empty (off). Choose 'uhid' if using a gamepad.",
+                                        ),
+                                    );
+                                    changed |= row_text(
+                                        ui,
+                                        "Mouse Bind",
+                                        &mut p.mouse_bind,
+                                        txt.pick(
+                                            "Farenin sağ / orta / yan tuşlarının telefonda ne yapacağını belirler (geri, ana ekran vb.).\nVarsayılan: Boş (scrcpy kendi ayarını kullanır). Ne yaptığınızı bilmiyorsanız boş bırakın.",
+                                            "Assigns right/middle/side mouse buttons (back, home, etc.).\nDefault: Empty. Leave empty for standard behavior.",
+                                        ),
+                                    );
+                                    changed |= combo_row(
+                                        ui,
+                                        "smod_c",
+                                        "Shortcut Mod",
+                                        &mut p.shortcut_mod,
+                                        &["lalt", "ralt", "lctrl", "rctrl", "lsuper", "rsuper"],
+                                        txt.pick("Varsayılan (lalt)", "Default (lalt)"),
+                                        txt.pick(
+                                            "scrcpy kısayollarını (tam ekran Alt+F, geri Alt+B vb.) hangi tuşla kullanacağınızı seçer.\nVarsayılan: Boş (Sol Alt / lalt).",
+                                            "Modifier key for scrcpy shortcuts (Alt+F fullscreen, Alt+B back, etc.).\nDefault: Empty (Left Alt / lalt).",
+                                        ),
+                                    );
                                 });
                             ui.add_space(10.0);
                             ui.horizontal_wrapped(|ui| {
-                                changed |= toggle_chip(ui, &mut p.no_control, "--no-control", txt.pick("Salt okunur mod; fare/klavye cihazı kontrol etmez.", "Read-only mode; disables device control."));
-                                changed |= toggle_chip(ui, &mut p.otg, "--otg", txt.pick("USB OTG modunda ekran olmadan klavye/fare gönderir.", "OTG mode: control device via USB HID without mirroring."));
-                                changed |= toggle_chip(ui, &mut p.raw_key_events, "--raw-key-events", txt.pick("Metin yerine ham tuş olayları gönderir.", "Send raw key events instead of text events."));
-                                changed |= toggle_chip(ui, &mut p.prefer_text, "--prefer-text", txt.pick("Alfanümerik tuşları metin olarak enjekte eder.", "Inject alpha characters as text."));
-                                changed |= toggle_chip(ui, &mut p.no_key_repeat, "--no-key-repeat", txt.pick("Basılı tuş tekrarını kapatır.", "Disable repeated key events when held."));
-                                changed |= toggle_chip(ui, &mut p.forward_all_clicks, "--forward-all-clicks", txt.pick("Tüm fare tıklamalarını cihaza iletir.", "Forward all mouse clicks directly to device."));
-                                changed |= toggle_chip(ui, &mut p.legacy_paste, "--legacy-paste", txt.pick("Yapıştırmada pano metnini tuş vuruşu olarak yazar.", "Inject clipboard text as key events on paste."));
-                                changed |= toggle_chip(ui, &mut p.no_clipboard_autosync, "--no-clipboard-autosync", txt.pick("PC-telefon otomatik pano eşitlemesini kapatır.", "Disable automatic clipboard sync."));
-                                changed |= toggle_chip(ui, &mut p.show_touches, "--show-touches", txt.pick("Dokunma noktalarını ekranda gösterir.", "Show physical touch indicators on device screen."));
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.no_control,
+                                    "--no-control",
+                                    txt.pick(
+                                        "Sadece görüntü izleme modu: Fare ve klavyeniz telefona dokunamaz.\nNe zaman açılır: Ekranı sadece izlerken yanlışlıkla tıklamamak için.\nVarsayılan: KAPALI (kontrol açık).",
+                                        "View-only mode: your mouse and keyboard cannot control the phone.\nUse when: Watching without accidentally clicking.\nDefault: OFF (control enabled).",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.otg,
+                                    "--otg",
+                                    txt.pick(
+                                        "Görüntü olmadan sadece USB kablosuyla klavye/fare gönderir (ADB bile gerekmez).\nNe zaman açılır: Ekranı kırık veya USB hata ayıklaması kapalı telefonda.\nVarsayılan: KAPALI.",
+                                        "Controls the phone with keyboard/mouse over USB without mirroring or ADB.\nUse when: Screen is broken or USB debugging is off.\nDefault: OFF.",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.raw_key_events,
+                                    "--raw-key-events",
+                                    txt.pick(
+                                        "Klavyeden yazdığınız harfler yerine ham tuş sinyali gönderir.\nNe zaman açılır: Oyunlarda veya kısayol tuşları çalışmıyorsa. Normal yazı yazarken Türkçe karakterleri bozabilir.\nVarsayılan: KAPALI.",
+                                        "Sends raw key signals instead of text characters.\nUse when: Games or shortcuts don't register.\nDefault: OFF.",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.prefer_text,
+                                    "--prefer-text",
+                                    txt.pick(
+                                        "Harf ve rakamları doğrudan yazı olarak telefona yazar.\nNe zaman açılır: Türkçe/özel karakterler yanlış çıkıyorsa. Oyunlarda WASD çalışmayabilir.\nVarsayılan: KAPALI.",
+                                        "Injects letters/numbers directly as text.\nUse when: Typing special characters fails (may break WASD in games).\nDefault: OFF.",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.no_key_repeat,
+                                    "--no-key-repeat",
+                                    txt.pick(
+                                        "Bir tuşa basılı tuttuğunuzda sürekli tekrar etmesini engeller.\nNe zaman açılır: Oyunlarda veya uzak kontrolde takılma oluyorsa.\nVarsayılan: KAPALI.",
+                                        "Stops a held key from repeating automatically.\nUse when: Playing games that treat repeats badly.\nDefault: OFF.",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.forward_all_clicks,
+                                    "--forward-all-clicks",
+                                    txt.pick(
+                                        "Sağ ve orta fare tıklamalarını 'Geri / Ana Ekran' yerine doğrudan uygulamaya gönderir.\nNe zaman açılır: Uzak masaüstü veya sağ tık kullanan oyunlarda.\nVarsayılan: KAPALI.",
+                                        "Sends right/middle clicks straight to apps instead of Back/Home.\nUse when: Remote desktop or games using right-click.\nDefault: OFF.",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.legacy_paste,
+                                    "--legacy-paste",
+                                    txt.pick(
+                                        "Ctrl+V yaptığınızda yazıyı tek tek klavyeyle yazar gibi yapıştırır.\nNe zaman açılır: Normal yapıştırma bazı uygulamalarda çalışmıyorsa.\nVarsayılan: KAPALI.",
+                                        "Pastes text by simulating keystrokes on Ctrl+V.\nUse when: Normal paste doesn't work in an app.\nDefault: OFF.",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.no_clipboard_autosync,
+                                    "--no-clipboard-autosync",
+                                    txt.pick(
+                                        "PC'de kopyaladığınız yazıların telefona otomatik geçmesini (ve tersini) kapatır.\nNe zaman açılır: Şifre/gizli bilgi kopyalarken telefona gitmesin istiyorsanız.\nVarsayılan: KAPALI (pano otomatik paylaşılır).",
+                                        "Stops automatic clipboard sharing between PC and phone.\nUse when: You don't want copied passwords synced to phone.\nDefault: OFF (clipboard synced).",
+                                    ),
+                                );
+                                changed |= toggle_chip(
+                                    ui,
+                                    &mut p.show_touches,
+                                    "--show-touches",
+                                    txt.pick(
+                                        "Ekrana dokunduğunuz yerde beyaz küçük bir nokta gösterir.\nNe zaman açılır: Ekran kaydı/video çekerken nereye tıkladığınızı göstermek için.\nVarsayılan: Normal kullanımda KAPALI.",
+                                        "Shows a small white dot wherever you tap on the phone screen.\nUse when: Recording tutorials/demos.\nDefault: OFF for normal use.",
+                                    ),
+                                );
                             });
                         });
                     });
                 }
                 EditorSubTab::WindowRecord => {
                     ui.columns(2, |cols| {
+                        let slot_l = cols[0].available_width();
                         card_frame(&cols[0]).show(&mut cols[0], |ui| {
+                            let inner_w = (slot_l - 28.0).max(200.0);
+                            ui.set_max_width(inner_w);
+                            ui.set_min_width(inner_w);
+                            let val_w = (inner_w - 130.0).max(110.0);
                             ui.label(egui::RichText::new(txt.pick("Pencere ve Güç", "Window & Power")).size(14.0).strong());
                             ui.add_space(8.0);
                             egui::Grid::new("wr_win")
                                 .num_columns(2)
                                 .spacing([12.0, 7.0])
-                                .min_col_width(115.0)
+                                .min_col_width(105.0)
+                                .max_col_width(val_w)
                                 .show(ui, |ui| {
-                                    changed |= row_text(ui, "Window X", &mut p.window_x, txt.pick("--window-x: Pencerenin başlangıç X konumu (px).", "--window-x: Initial window X coordinate."));
-                                    changed |= row_text(ui, "Window Y", &mut p.window_y, txt.pick("--window-y: Pencerenin başlangıç Y konumu (px).", "--window-y: Initial window Y coordinate."));
-                                    changed |= row_text(ui, "Width", &mut p.window_width, txt.pick("--window-width: Başlangıç pencere genişliği (px).", "--window-width: Initial window width."));
-                                    changed |= row_text(ui, "Height", &mut p.window_height, txt.pick("--window-height: Başlangıç pencere yüksekliği (px).", "--window-height: Initial window height."));
-                                    changed |= row_text(ui, txt.pick("Başlangıç Uyg.", "Start App"), &mut p.start_app, txt.pick("--start-app: Bağlanınca otomatik açılacak uygulama paketi.", "--start-app: Android package to start automatically."));
+                                    changed |= row_text(ui, "Width", &mut p.window_width, txt.pick("--window-width: Başlangıç pencere genişliği (px).\nVarsayılan: Boş (otomatik boyut).", "--window-width: Initial window width.\nDefault: Empty (auto)."));
+                                    changed |= row_text(ui, "Height", &mut p.window_height, txt.pick("--window-height: Başlangıç pencere yüksekliği (px).\nVarsayılan: Boş (otomatik boyut).", "--window-height: Initial window height.\nDefault: Empty (auto)."));
                                 });
+                            ui.add_space(3.0);
+                            ui.label(
+                                egui::RichText::new(txt.pick(
+                                    "Not: Pencere konumu (Window X / Y) ve tam ekran monitör seçimi 'Monitör ve Ses' sekmesindedir.",
+                                    "Note: Window X / Y position and monitor selection live in the 'Monitor & Audio' tab.",
+                                ))
+                                .size(11.0)
+                                .color(muted_color(ui)),
+                            );
                             ui.add_space(10.0);
                             ui.horizontal_wrapped(|ui| {
                                 changed |= toggle_chip(ui, &mut p.always_on_top, "--always-on-top", txt.pick("scrcpy penceresini her zaman üstte tutar.", "Keep scrcpy window always on top."));
@@ -492,18 +782,24 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
                             });
                         });
 
+                        let slot_r = cols[1].available_width();
                         card_frame(&cols[1]).show(&mut cols[1], |ui| {
+                            let inner_w = (slot_r - 28.0).max(200.0);
+                            ui.set_max_width(inner_w);
+                            ui.set_min_width(inner_w);
+                            let val_w = (inner_w - 130.0).max(110.0);
                             ui.label(egui::RichText::new(txt.pick("Kayıt ve Süre", "Recording & Limits")).size(14.0).strong());
                             ui.add_space(8.0);
                             egui::Grid::new("wr_rec")
                                 .num_columns(2)
                                 .spacing([12.0, 7.0])
-                                .min_col_width(115.0)
+                                .min_col_width(105.0)
+                                .max_col_width(val_w)
                                 .show(ui, |ui| {
                                     changed |= row_text(ui, txt.pick("Kayıt Dosyası (-r)", "Record File (-r)"), &mut p.record_file, txt.pick("-r: Video/ses kayıt dosya yolu (örn. kayit.mp4).", "-r: Output recording path (e.g. capture.mp4)."));
                                     changed |= combo_row(ui, "rfmt_c", txt.pick("Kayıt Formatı", "Record Format"), &mut p.record_format, &["mp4", "mkv", "m4a", "mka", "opus", "aac", "flac", "wav"], def_lbl, txt.pick("--record-format: Kayıt dosya biçimi.", "--record-format: Recording container format."));
                                     changed |= row_text(ui, txt.pick("Süre Sınırı (sn)", "Time Limit (s)"), &mut p.time_limit, txt.pick("--time-limit: Oturum süresi (saniye).", "--time-limit: Maximum session duration in seconds."));
-                                    changed |= combo_row(ui, "poe_c", txt.pick("Çıkışta Bekle", "Pause on Exit"), &mut p.pause_on_exit, &["true", "false", "if-error"], def_lbl, txt.pick("--pause-on-exit: Kapanmadan önce konsolu açık tutma kuralı.", "--pause-on-exit: Pause before exiting."));
+                                    changed |= combo_row(ui, "poe_c", txt.pick("Çıkışta Bekle", "Pause on Exit"), &mut p.pause_on_exit, &["true", "false", "if-error"], txt.pick("Varsayılan (false)", "Default (false)"), txt.pick("--pause-on-exit: Kapanmadan önce konsolu açık tutma kuralı.\nVarsayılan: false (hemen kapanır).", "--pause-on-exit: Pause before exiting.\nDefault: false."));
                                 });
                             ui.add_space(10.0);
                             changed |= toggle_chip(
@@ -1046,22 +1342,22 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
             ui.add_space(10.0);
 
             // Always-visible Extra Args + Command Preview card
+            let bottom_w = ui.available_width();
             card_frame(ui).show(ui, |ui| {
+                ui.set_max_width((bottom_w - 28.0).max(200.0));
                 ui.horizontal(|ui| {
-                    ui.label(
-                        egui::RichText::new(if p.kind == ProfileKind::CustomCommand {
-                            txt.pick("Özel Komut", "Custom Command")
-                        } else {
-                            txt.pick("Ek Argümanlar", "Extra Args")
-                        })
-                        .size(12.5)
-                        .color(muted_color(ui)),
-                    );
+                    let lbl_txt = if p.kind == ProfileKind::CustomCommand {
+                        txt.pick("Özel Komut", "Custom Command")
+                    } else {
+                        txt.pick("Ek Argümanlar", "Extra Args")
+                    };
+                    ui.label(egui::RichText::new(lbl_txt).size(12.5).color(muted_color(ui)));
+                    let ea_w = (ui.available_width() - 6.0).max(120.0);
                     changed |= ui
                         .add(
                             egui::TextEdit::singleline(&mut p.extra_args)
                                 .margin(egui::Margin::symmetric(8.0, 5.0))
-                                .desired_width(f32::INFINITY),
+                                .desired_width(ea_w),
                         )
                         .on_hover_text(txt.pick("Doğrudan scrcpy.exe'ye iletilen ek ham argümanlar.", "Additional raw flags passed straight to scrcpy.exe."))
                         .changed();
@@ -1099,9 +1395,18 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
                 )
                 .on_hover_text(txt.pick("Başlatma sırasında çalıştırılacak tam komut.", "Exact command line executed on launch."));
             });
+            }); // end editor_body_scroll
 
             if let Some((ip, port)) = connect_target {
                 app.start_adb_connect(ctx, ip, port);
+            }
+            if open_apps_for_start_app {
+                app.tab = crate::app::ActiveTab::Apps;
+                app.refresh_adb_devices(ctx);
+                app.set_ok(txt.pick(
+                    "Listede bir uygulamaya sağ tıklayıp 'scrcpy Açılış Uygulaması Yap' seçin.",
+                    "Right-click any app in the list and choose 'Set as scrcpy Start App'.",
+                ));
             }
             if let Some(port) = scan_port {
                 app.start_net_scan(ctx, port);

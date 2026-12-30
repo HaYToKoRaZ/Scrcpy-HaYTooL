@@ -35,7 +35,7 @@ jobs:
       - name: Package Windows portable zip with latest scrcpy
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else { "v1.6.0" }
+          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else { "v1.7.0" }
           $dist = Join-Path $PWD "dist-win"
           New-Item -ItemType Directory -Force -Path "$dist\bin\scrcpy" | Out-Null
           Copy-Item "src\target\release\Scrcpy-HaYTooL.exe" "$dist\Scrcpy-HaYTooL.exe" -Force
@@ -59,7 +59,7 @@ jobs:
       - name: Build Windows Setup Installer (Inno Setup)
         shell: pwsh
         run: |
-          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else { "v1.6.0" }
+          $tag = if ("${{ github.ref_name }}".StartsWith("v")) { "${{ github.ref_name }}" } else { "v1.7.0" }
           $ver = $tag.TrimStart("v")
           $iscc = Get-Command iscc -ErrorAction SilentlyContinue
           if (-not $iscc) {
@@ -138,7 +138,7 @@ jobs:
       - name: Package Linux AppImage with latest scrcpy
         run: |
           TAG="${{ github.ref_name }}"
-          if [[ "$TAG" != v* ]]; then TAG="v1.6.0"; fi
+          if [[ "$TAG" != v* ]]; then TAG="v1.7.0"; fi
 
           APPDIR="ScrcpyHaYTooL.AppDir"
           mkdir -p "$APPDIR/usr/bin/bin/scrcpy"

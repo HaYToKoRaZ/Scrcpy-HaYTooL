@@ -251,6 +251,29 @@ pub fn build_scrcpy_args(profile: &Profile, base_dir: &Path) -> Vec<String> {
     args
 }
 
+/// Stops all running `scrcpy.exe` instances cleanly without showing a console window.
+pub fn stop_scrcpy() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("taskkill");
+        cmd.args(["/IM", "scrcpy.exe", "/F"]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let out = cmd
+            .output()
+            .map_err(|e| format!("scrcpy durdurulamadı: {}", e))?;
+        if out.status.success() {
+            Ok("Çalışan scrcpy penceresi durduruldu.".to_string())
+        } else {
+            Ok("Çalışan scrcpy bulunamadı.".to_string())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = Command::new("pkill").arg("scrcpy").output();
+        Ok("Çalışan scrcpy durduruldu.".to_string())
+    }
+}
+
 pub fn run_adb_reset(cfg: &AppConfig, base_dir: &Path) -> Result<String, String> {
     let adb = adb_exe_path(cfg, base_dir);
     if !adb.exists() {

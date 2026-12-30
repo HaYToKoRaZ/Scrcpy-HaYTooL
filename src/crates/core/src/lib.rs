@@ -13,5 +13,6 @@ pub use config::{exe_base_dir, AppConfig, Language, Profile, ProfileKind, ThemeM
 pub use i18n::Texts;
 pub use runner::{
     adb_exe_path, build_scrcpy_args, get_scrcpy_version, launch_profile, launch_profile_bg,
-    list_audio_outputs_svv, list_monitors, run_adb_reset, scrcpy_exe_path, MonitorInfo,
+    list_audio_outputs_svv, list_monitors, run_adb_reset, scrcpy_exe_path, stop_scrcpy,
+    MonitorInfo,
 };

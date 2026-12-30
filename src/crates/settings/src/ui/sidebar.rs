@@ -194,23 +194,114 @@ pub fn render_sidebar(app: &mut SettingsApp, ctx: &egui::Context) {
                         let card_resp = egui::Frame::none()
                             .fill(card_bg)
                             .stroke(card_stroke)
-                            .rounding(egui::Rounding::same(10.0))
-                            .inner_margin(egui::Margin::symmetric(9.0, 7.0))
+                            .rounding(egui::Rounding::same(8.0))
+                            .inner_margin(egui::Margin::symmetric(7.0, 4.0))
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.horizontal(|ui| {
-                                    // Device icon badge
-                                    let (ico_rect, _) = ui.allocate_exact_size(egui::vec2(26.0, 26.0), egui::Sense::hover());
-                                    draw_device_icon(ui.painter(), ico_rect, &icon_path);
+                                let row_w = ui.available_width();
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(row_w, 24.0),
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        // Clean borderless 3-dot menu button (no ugly square frame!)
+                                        let (dots_rect, dots_resp) = ui.allocate_exact_size(
+                                            egui::vec2(20.0, 22.0),
+                                            egui::Sense::click(),
+                                        );
+                                        if dots_resp.hovered() {
+                                            ui.painter().rect_filled(
+                                                dots_rect,
+                                                egui::Rounding::same(5.0),
+                                                v.widgets.hovered.bg_fill,
+                                            );
+                                        }
+                                        let dc = if dots_resp.hovered() {
+                                            v.text_color()
+                                        } else {
+                                            muted_color(ui)
+                                        };
+                                        let cx = dots_rect.center().x;
+                                        let cy = dots_rect.center().y;
+                                        for dy in [-4.5_f32, 0.0_f32, 4.5_f32] {
+                                            ui.painter().circle_filled(egui::pos2(cx, cy + dy), 1.45, dc);
+                                        }
+                                        let dots_menu_id = egui::Id::new(("prof_menu", i));
+                                        let dots_resp = dots_resp
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .on_hover_text(txt.pick(
+                                                "Cihaz işlemleri menüsü (sağ tıkla da açılır)",
+                                                "Device actions menu (also opens on right-click)",
+                                            ));
+                                        if dots_resp.clicked() {
+                                            ui.memory_mut(|m| m.toggle_popup(dots_menu_id));
+                                        }
+                                        egui::popup::popup_below_widget(
+                                            ui,
+                                            dots_menu_id,
+                                            &dots_resp,
+                                            egui::PopupCloseBehavior::CloseOnClick,
+                                            |ui| {
+                                                ui.set_min_width(185.0);
+                                                ui.label(egui::RichText::new(&name).strong());
+                                                ui.separator();
+                                                if ui.button(txt.pick("▶ Başlat", "▶ Launch")).clicked() {
+                                                    launch_idx = Some(i);
+                                                }
+                                                if ui.button(txt.pick("📷 Ekran Görüntüsü Al", "📷 Take Screenshot")).clicked() {
+                                                    screenshot_idx = Some(i);
+                                                }
+                                                ui.separator();
+                                                if ui.button(txt.pick("☀ Uyandır (KEYCODE_WAKEUP)", "☀ Wake Device")).clicked() {
+                                                    power_action = Some((i, "wake"));
+                                                }
+                                                if ui.button(txt.pick("↻ Yeniden Başlat (adb reboot)", "↻ Reboot (adb reboot)")).clicked() {
+                                                    power_action = Some((i, "reboot"));
+                                                }
+                                                if ui.button(txt.pick("⚙ Recovery Modu", "⚙ Reboot Recovery")).clicked() {
+                                                    power_action = Some((i, "recovery"));
+                                                }
+                                                if ui.button(txt.pick("🔧 Bootloader / Fastboot", "🔧 Reboot Bootloader")).clicked() {
+                                                    power_action = Some((i, "bootloader"));
+                                                }
+                                                if ui.button(txt.pick("⏻ Cihazı Kapat", "⏻ Power Off")).clicked() {
+                                                    power_action = Some((i, "power_off"));
+                                                }
+                                                if ui.button(txt.pick("🌙 Ekranı Aç/Kapat", "🌙 Toggle Screen")).clicked() {
+                                                    power_action = Some((i, "screen_toggle"));
+                                                }
+                                                if ui.button(txt.pick("✂ Bağlantıyı Kes", "✂ Disconnect")).clicked() {
+                                                    power_action = Some((i, "disconnect"));
+                                                }
+                                                ui.separator();
+                                                if ui.button(txt.btn_duplicate()).clicked() {
+                                                    dup_idx = Some(i);
+                                                }
+                                                if ui.button(egui::RichText::new(txt.btn_delete()).color(ui.visuals().error_fg_color)).clicked() {
+                                                    del_idx = Some(i);
+                                                }
+                                            },
+                                        );
 
-                                    // Name + subtitle column (leave room for right-side checkbox)
-                                    let text_max_w = (ui.available_width() - 32.0).max(110.0);
-                                    ui.vertical(|ui| {
-                                        ui.set_max_width(text_max_w);
-                                        ui.spacing_mut().item_spacing.y = 2.0;
-                                        ui.horizontal(|ui| {
+                                        // Jump List visibility toggle
+                                        let mut show_cb = visible;
+                                        if ui
+                                            .checkbox(&mut show_cb, "")
+                                            .on_hover_text(txt.tip_sidebar_visibility())
+                                            .changed()
+                                        {
+                                            app.cfg.profiles[i].show_in_jumplist = show_cb;
+                                            toggled_dirty = true;
+                                        }
+
+                                        kind_badge(ui, &kind);
+
+                                        // Left side: icon + star + truncated single-line name
+                                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                            ui.spacing_mut().item_spacing.x = 5.0;
+                                            let (ico_rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+                                            draw_device_icon(ui.painter(), ico_rect, &icon_path);
                                             if is_default {
-                                                ui.label(egui::RichText::new("★").size(12.5).color(v.warn_fg_color));
+                                                ui.label(egui::RichText::new("★").size(12.0).color(v.warn_fg_color));
                                             }
                                             let name_col = if visible {
                                                 v.text_color()
@@ -221,7 +312,7 @@ pub fn render_sidebar(app: &mut SettingsApp, ctx: &egui::Context) {
                                                 .add(
                                                     egui::Label::new(
                                                         egui::RichText::new(&name)
-                                                            .size(13.0)
+                                                            .size(12.5)
                                                             .strong()
                                                             .color(name_col),
                                                     )
@@ -229,7 +320,15 @@ pub fn render_sidebar(app: &mut SettingsApp, ctx: &egui::Context) {
                                                     .sense(egui::Sense::click()),
                                                 )
                                                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                                .on_hover_text(format!("{} — çift tıkla aç / double-click to launch", group));
+                                                .on_hover_text(format!(
+                                                    "{} · {}\n{}",
+                                                    group,
+                                                    subtitle,
+                                                    txt.pick(
+                                                        "Çift tıkla: aç · Sağ tık / ⋮: güç & menü",
+                                                        "Double-click: launch · Right-click / ⋮: menu"
+                                                    )
+                                                ));
                                             if name_lbl.clicked() && app.selected != i {
                                                 app.selected = i;
                                                 profile_switched = true;
@@ -238,107 +337,70 @@ pub fn render_sidebar(app: &mut SettingsApp, ctx: &egui::Context) {
                                                 app.selected = i;
                                                 launch_idx = Some(i);
                                             }
+                                            name_lbl.context_menu(|ui| {
+                                                ui.label(egui::RichText::new(&name).strong());
+                                                ui.separator();
+                                                if ui.button(txt.pick("▶ Başlat", "▶ Launch")).clicked() {
+                                                    launch_idx = Some(i);
+                                                    ui.close_menu();
+                                                }
+                                                if ui.button(txt.pick("📷 Ekran Görüntüsü Al", "📷 Take Screenshot")).clicked() {
+                                                    screenshot_idx = Some(i);
+                                                    ui.close_menu();
+                                                }
+                                                ui.separator();
+                                                if ui.button(txt.pick("☀ Uyandır (KEYCODE_WAKEUP)", "☀ Wake Device")).clicked() {
+                                                    power_action = Some((i, "wake"));
+                                                    ui.close_menu();
+                                                }
+                                                if ui.button(txt.pick("↻ Yeniden Başlat (adb reboot)", "↻ Reboot (adb reboot)")).clicked() {
+                                                    power_action = Some((i, "reboot"));
+                                                    ui.close_menu();
+                                                }
+                                                if ui.button(txt.pick("⚙ Recovery Modu", "⚙ Reboot Recovery")).clicked() {
+                                                    power_action = Some((i, "recovery"));
+                                                    ui.close_menu();
+                                                }
+                                                if ui.button(txt.pick("🔧 Bootloader / Fastboot", "🔧 Reboot Bootloader")).clicked() {
+                                                    power_action = Some((i, "bootloader"));
+                                                    ui.close_menu();
+                                                }
+                                                if ui.button(txt.pick("⏻ Cihazı Kapat", "⏻ Power Off")).clicked() {
+                                                    power_action = Some((i, "power_off"));
+                                                    ui.close_menu();
+                                                }
+                                                if ui.button(txt.pick("🌙 Ekranı Aç/Kapat", "🌙 Toggle Screen")).clicked() {
+                                                    power_action = Some((i, "screen_toggle"));
+                                                    ui.close_menu();
+                                                }
+                                                if ui.button(txt.pick("✂ Bağlantıyı Kes", "✂ Disconnect")).clicked() {
+                                                    power_action = Some((i, "disconnect"));
+                                                    ui.close_menu();
+                                                }
+                                                ui.separator();
+                                                if ui.button(txt.btn_duplicate()).clicked() {
+                                                    dup_idx = Some(i);
+                                                    ui.close_menu();
+                                                }
+                                                if ui.button(egui::RichText::new(txt.btn_delete()).color(ui.visuals().error_fg_color)).clicked() {
+                                                    del_idx = Some(i);
+                                                    ui.close_menu();
+                                                }
+                                            });
                                         });
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 5.0;
-                                            kind_badge(ui, &kind);
-                                            ui.label(
-                                                egui::RichText::new(&subtitle)
-                                                    .size(10.8)
-                                                    .color(muted_color(ui)),
-                                            );
-                                        });
-                                    });
-
-                                    // Jump List visibility toggle on the right
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        let mut show_cb = visible;
-                                        if ui
-                                            .checkbox(&mut show_cb, "")
-                                            .on_hover_text(txt.tip_sidebar_visibility())
-                                            .changed()
-                                        {
-                                            app.cfg.profiles[i].show_in_jumplist = show_cb;
-                                            toggled_dirty = true;
-                                        }
-                                    });
-                                });
+                                    },
+                                );
                             });
 
                         // Left accent pill bar on selected card
                         if selected {
                             let r = card_resp.response.rect;
                             let bar = egui::Rect::from_min_max(
-                                egui::pos2(r.left() + 1.5, r.top() + 7.0),
-                                egui::pos2(r.left() + 4.5, r.bottom() - 7.0),
+                                egui::pos2(r.left() + 1.5, r.top() + 5.0),
+                                egui::pos2(r.left() + 4.0, r.bottom() - 5.0),
                             );
                             ui.painter().rect_filled(bar, egui::Rounding::same(2.0), ac);
                         }
-
-                        // Whole card click / double-click / context menu
-                        let interact = ui.interact(
-                            card_resp.response.rect,
-                            egui::Id::new(("profile_card", i)),
-                            egui::Sense::click(),
-                        );
-                        if interact.clicked() && app.selected != i {
-                            app.selected = i;
-                            profile_switched = true;
-                        }
-                        if interact.double_clicked() {
-                            app.selected = i;
-                            launch_idx = Some(i);
-                        }
-                        interact.context_menu(|ui| {
-                            ui.label(egui::RichText::new(&name).strong());
-                            ui.separator();
-                            if ui.button(txt.pick("▶ Başlat", "▶ Launch")).clicked() {
-                                launch_idx = Some(i);
-                                ui.close_menu();
-                            }
-                            if ui.button(txt.pick("📷 Ekran Görüntüsü Al", "📷 Take Screenshot")).clicked() {
-                                screenshot_idx = Some(i);
-                                ui.close_menu();
-                            }
-                            ui.separator();
-                            if ui.button(txt.pick("☀ Uyandır (KEYCODE_WAKEUP)", "☀ Wake Device")).clicked() {
-                                power_action = Some((i, "wake"));
-                                ui.close_menu();
-                            }
-                            if ui.button(txt.pick("↻ Yeniden Başlat (adb reboot)", "↻ Reboot (adb reboot)")).clicked() {
-                                power_action = Some((i, "reboot"));
-                                ui.close_menu();
-                            }
-                            if ui.button(txt.pick("⚙ Recovery Modu", "⚙ Reboot Recovery")).clicked() {
-                                power_action = Some((i, "recovery"));
-                                ui.close_menu();
-                            }
-                            if ui.button(txt.pick("🔧 Bootloader / Fastboot", "🔧 Reboot Bootloader")).clicked() {
-                                power_action = Some((i, "bootloader"));
-                                ui.close_menu();
-                            }
-                            if ui.button(txt.pick("⏻ Cihazı Kapat", "⏻ Power Off")).clicked() {
-                                power_action = Some((i, "power_off"));
-                                ui.close_menu();
-                            }
-                            if ui.button(txt.pick("🌙 Ekranı Aç/Kapat", "🌙 Toggle Screen")).clicked() {
-                                power_action = Some((i, "screen_toggle"));
-                                ui.close_menu();
-                            }
-                            if ui.button(txt.pick("✂ Bağlantıyı Kes", "✂ Disconnect")).clicked() {
-                                power_action = Some((i, "disconnect"));
-                                ui.close_menu();
-                            }
-                            ui.separator();
-                            if ui.button(txt.btn_duplicate()).clicked() {
-                                dup_idx = Some(i);
-                                ui.close_menu();
-                            }
-                            if ui.button(egui::RichText::new(txt.btn_delete()).color(ui.visuals().error_fg_color)).clicked() {
-                                del_idx = Some(i);
-                                ui.close_menu();
-                            }
-                        });
 
                         ui.add_space(5.0);
                     }

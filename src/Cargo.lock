@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "Scrcpy-HaYTooL"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "haytool_scrcpy_core",
  "windows 0.58.0",
@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "Scrcpy-HaYTooL-Settings"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "eframe",
  "egui",
@@ -1506,7 +1506,7 @@ dependencies = [
 
 [[package]]
 name = "haytool_scrcpy_core"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "chrono",
  "serde",

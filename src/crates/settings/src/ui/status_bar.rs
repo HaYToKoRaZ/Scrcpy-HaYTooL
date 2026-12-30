@@ -28,14 +28,8 @@ pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
                 } else {
                     ok_color(ui)
                 };
-                let (dot_r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
-                ui.painter().circle_filled(dot_r.center(), 3.6, color);
-                ui.label(egui::RichText::new(&app.status_msg).size(12.0).color(if app.status_is_err {
-                    color
-                } else {
-                    v.text_color()
-                }));
-
+                // Right-aligned metadata rendered FIRST so the status message truncates cleanly
+                // and never overlaps version / HaYTooL Portal on narrow windows.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(info) = &app.update_banner {
                         if info.has_update {
@@ -101,6 +95,23 @@ pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
                     {
                         ctx.open_url(egui::OpenUrl::new_tab("https://haytokoraz.github.io/"));
                     }
+
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        let (dot_r, _) =
+                            ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot_r.center(), 3.6, color);
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(&app.status_msg).size(12.0).color(
+                                if app.status_is_err {
+                                    color
+                                } else {
+                                    v.text_color()
+                                },
+                            ))
+                            .truncate(),
+                        )
+                        .on_hover_text(&app.status_msg);
+                    });
                 });
             });
         });
