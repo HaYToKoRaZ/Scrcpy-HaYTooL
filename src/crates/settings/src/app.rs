@@ -72,6 +72,7 @@ pub struct SettingsApp {
     pub native_audio_devices: Vec<AudioOutputDevice>,
     pub svv_path: String,
     pub audio_outputs: Vec<(String, String)>,
+    pub boot_wifi_port: u16,
 }
 
 impl SettingsApp {
@@ -143,6 +144,7 @@ impl SettingsApp {
             native_audio_devices: audio::list_playback_devices().unwrap_or_default(),
             svv_path,
             audio_outputs: Vec::new(),
+            boot_wifi_port: 8899,
         }
     }
 
@@ -400,6 +402,38 @@ impl SettingsApp {
         thread::spawn(move || {
             let res = adb::read_logcat_tail(&cfg, &base_dir, &serial, 150);
             let _ = tx.send(BgEvent::Logcat(res));
+            ctx_c.request_repaint();
+        });
+    }
+
+    pub fn run_boot_script_action(
+        &mut self,
+        ctx: &egui::Context,
+        action: &'static str,
+        pkg: String,
+        port: u16,
+    ) {
+        if self.busy || self.selected_device.is_empty() {
+            return;
+        }
+        let cfg = self.cfg.clone();
+        let base_dir = self.base_dir.clone();
+        let serial = self.selected_device.clone();
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        self.busy = true;
+        self.set_ok("Root service.d betiği güncelleniyor...");
+        let ctx_c = ctx.clone();
+
+        thread::spawn(move || {
+            let res = match action {
+                "wifi_install" => adb::install_wifi_adb_boot_script(&cfg, &base_dir, &serial, port),
+                "wifi_remove" => adb::remove_wifi_adb_boot_script(&cfg, &base_dir, &serial, port),
+                "app_install" => adb::install_app_boot_script(&cfg, &base_dir, &serial, &pkg),
+                "app_remove" => adb::remove_app_boot_script(&cfg, &base_dir, &serial, &pkg),
+                _ => Err("Bilinmeyen işlem".to_string()),
+            };
+            let _ = tx.send(BgEvent::AdbActionDone(res, false));
             ctx_c.request_repaint();
         });
     }

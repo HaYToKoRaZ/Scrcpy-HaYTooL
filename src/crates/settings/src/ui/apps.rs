@@ -14,6 +14,7 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
     let mut trigger_push_file = false;
     let mut trigger_logcat = false;
     let mut toggle_cmd: Option<&'static str> = None;
+    let mut boot_cmd: Option<(&'static str, String)> = None;
     let mut pull_pkg: Option<String> = None;
     let mut pending_action: Option<(String, &'static str)> = None;
 
@@ -337,6 +338,35 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
                             }
                         });
                     });
+                    ui.separator();
+                    pill_track_frame(ui).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.label(egui::RichText::new(txt.pick("Kalıcı Wi-Fi ADB", "Persist Wi-Fi ADB")).size(11.5).color(muted_color(ui)))
+                                .on_hover_text(txt.pick(
+                                    "Android yeniden başlayınca Wi-Fi ADB'yi kapatır. Root'lu cihazda /data/adb/service.d/ betiğiyle seçili portu kalıcı yapar.",
+                                    "Android disables Wi-Fi ADB on reboot. Installs a /data/adb/service.d/ script (root) to keep this port active.",
+                                ));
+                            let mut bp = app.boot_wifi_port as u32;
+                            if ui.add(egui::DragValue::new(&mut bp).range(1024..=65535)).on_hover_text("Port (örn. 5555 veya 8899)").changed() {
+                                app.boot_wifi_port = bp as u16;
+                            }
+                            if ui
+                                .add_enabled(en, egui::Button::new(egui::RichText::new(txt.pick("Kur", "Install")).size(11.5)))
+                                .on_hover_text(txt.pick("/data/adb/service.d/adb_wifi_<port>_BOOT.sh oluşturur (root gerekir).", "Creates /data/adb/service.d/adb_wifi_<port>_BOOT.sh (requires root)."))
+                                .clicked()
+                            {
+                                boot_cmd = Some(("wifi_install", String::new()));
+                            }
+                            if ui
+                                .add_enabled(en, egui::Button::new(egui::RichText::new(txt.pick("Kaldır", "Remove")).size(11.5)))
+                                .on_hover_text(txt.pick("Kalıcı Wi-Fi ADB başlangıç betiğini siler (root gerekir).", "Removes the persistent Wi-Fi ADB boot script (requires root)."))
+                                .clicked()
+                            {
+                                boot_cmd = Some(("wifi_remove", String::new()));
+                            }
+                        });
+                    });
                 });
             });
 
@@ -492,6 +522,30 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
                                                         pending_action = Some((pkg.clone(), "clear"));
                                                         ui.close_menu();
                                                     }
+                                                    ui.separator();
+                                                    if ui
+                                                        .button(txt.pick("⚡ Açılışta Başlat (Root)", "⚡ Start on Boot (Root)"))
+                                                        .on_hover_text(txt.pick(
+                                                            "Root'lu cihazlarda (Magisk/KernelSU service.d) telefon/TV açılışında başlatır.\nEkran kilidi varsa kilidi açtığınız an çalışır.\nRoot'suz cihazda: TV için tvQuickActions, telefon için MacroDroid kullanın.",
+                                                            "Rooted devices (Magisk/KernelSU service.d): launches on boot (after first unlock if locked).\nNon-root: use tvQuickActions on TV or MacroDroid on phones.",
+                                                        ))
+                                                        .clicked()
+                                                    {
+                                                        boot_cmd = Some(("app_install", pkg.clone()));
+                                                        ui.close_menu();
+                                                    }
+                                                    if ui
+                                                        .button(txt.pick("✖ Açılıştan Kaldır (Root)", "✖ Remove Boot Start (Root)"))
+                                                        .on_hover_text(txt.pick(
+                                                            "Bu uygulamanın /data/adb/service.d/ açılış betiğini siler (root gerekir).",
+                                                            "Removes the /data/adb/service.d/ boot script for this app (requires root).",
+                                                        ))
+                                                        .clicked()
+                                                    {
+                                                        boot_cmd = Some(("app_remove", pkg.clone()));
+                                                        ui.close_menu();
+                                                    }
+                                                    ui.separator();
                                                     if ui.button(egui::RichText::new(txt.adb_uninstall()).color(ui.visuals().error_fg_color)).clicked() {
                                                         app.confirm_uninstall = Some(pkg.clone());
                                                         ui.close_menu();
@@ -609,6 +663,9 @@ pub fn render_apps_tab(app: &mut SettingsApp, ctx: &egui::Context) {
     }
     if let Some(cmd) = toggle_cmd {
         app.run_device_toggle_action(ctx, cmd);
+    }
+    if let Some((act, pkg)) = boot_cmd {
+        app.run_boot_script_action(ctx, act, pkg, app.boot_wifi_port);
     }
     if let Some(pkg) = pull_pkg {
         if let Some(dest) = rfd::FileDialog::new()

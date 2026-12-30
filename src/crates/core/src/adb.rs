@@ -816,3 +816,139 @@ pub fn run_device_power_action(
         }
     })
 }
+
+fn is_valid_package_name(pkg: &str) -> bool {
+    !pkg.is_empty()
+        && pkg
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+}
+
+/// Installs a Magisk/KernelSU `/data/adb/service.d/` script that keeps Wi-Fi ADB enabled
+/// on the given port after every reboot (requires root).
+pub fn install_wifi_adb_boot_script(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+    port: u16,
+) -> Result<String, String> {
+    if port < 1024 {
+        return Err("Port 1024–65535 arasında olmalıdır (örn. 5555 veya 8899).".to_string());
+    }
+    let check = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "command -v su"])
+        .unwrap_or_default();
+    if check.trim().is_empty() {
+        return Err(
+            "Bu cihazda root (su) bulunamadı. Root'suz TV için tvQuickActions / Launch on Boot, telefon için MacroDroid / Tasker kullanın."
+                .to_string(),
+        );
+    }
+    let path = format!("/data/adb/service.d/adb_wifi_{}_BOOT.sh", port);
+    let script = format!(
+        "mkdir -p /data/adb/service.d && printf '#!/system/bin/sh\\nsetprop service.adb.tcp.port {}\\nstop adbd\\nstart adbd\\n' > {} && chmod 755 {}",
+        port, path, path
+    );
+    let cmd = format!("su -c \"{}\"", script);
+    let _ = run_adb_output(cfg, base_dir, &["-s", serial, "shell", &cmd])?;
+    Ok(format!("Kalıcı Wi-Fi ADB ({}) kuruldu: {}", port, path))
+}
+
+/// Removes the persistent Wi-Fi ADB boot script for `port` (requires root).
+pub fn remove_wifi_adb_boot_script(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+    port: u16,
+) -> Result<String, String> {
+    let check = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "command -v su"])
+        .unwrap_or_default();
+    if check.trim().is_empty() {
+        return Err(
+            "Bu cihazda root (su) bulunamadı. Root'suz TV için tvQuickActions / Launch on Boot, telefon için MacroDroid / Tasker kullanın."
+                .to_string(),
+        );
+    }
+    let path = format!("/data/adb/service.d/adb_wifi_{}_BOOT.sh", port);
+    let cmd = format!("su -c \"rm -f {}\"", path);
+    let _ = run_adb_output(cfg, base_dir, &["-s", serial, "shell", &cmd])?;
+    Ok(format!("Kalıcı Wi-Fi ADB ({}) kaldırıldı.", port))
+}
+
+/// Installs a Magisk/KernelSU `/data/adb/service.d/` script that auto-launches `pkg`
+/// after Android finishes booting (requires root).
+/// Runs in the background so Magisk `service.d` is never blocked, waits for `sys.boot_completed`
+/// plus launcher settle time, resolves the main activity for `am start --user 0`,
+/// and writes a tiny diagnostic line to `/data/local/tmp/haytool_autostart.log`.
+pub fn install_app_boot_script(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+    pkg: &str,
+) -> Result<String, String> {
+    if !is_valid_package_name(pkg) {
+        return Err(format!("Geçersiz paket adı: {}", pkg));
+    }
+    let check = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "command -v su"])
+        .unwrap_or_default();
+    if check.trim().is_empty() {
+        return Err(
+            "Bu cihazda root (su) bulunamadı. Root'suz TV için tvQuickActions / Launch on Boot, telefon için MacroDroid / Tasker kullanın."
+                .to_string(),
+        );
+    }
+    let path = format!("/data/adb/service.d/haytool_autostart_{}.sh", pkg);
+    let script_body = format!(
+        "#!/system/bin/sh\n\
+        (\n\
+          while [ \"$(getprop sys.boot_completed)\" != \"1\" ]; do sleep 2; done\n\
+          # Wait until user unlocks screen (FBE CE storage ready) so user apps are visible\n\
+          TRIES=0\n\
+          while [ \"$TRIES\" -lt 120 ]; do\n\
+            ACT=$(cmd package resolve-activity --brief {pkg} 2>/dev/null | tail -n 1)\n\
+            if [ -n \"$ACT\" ] && echo \"$ACT\" | grep -q \"/\"; then\n\
+              sleep 2\n\
+              am start --user 0 -n \"$ACT\" >>/data/local/tmp/haytool_autostart.log 2>&1\n\
+              echo \"$(date): started {pkg} ($ACT)\" >>/data/local/tmp/haytool_autostart.log\n\
+              exit 0\n\
+            fi\n\
+            TRIES=$((TRIES + 1))\n\
+            sleep 3\n\
+          done\n\
+          echo \"$(date): timeout waiting for {pkg} unlock/activity\" >>/data/local/tmp/haytool_autostart.log\n\
+        ) &\n",
+        pkg = pkg
+    );
+    // Write safely via base64 so no shell quoting issues ever corrupt the script
+    let cmd = format!(
+        "mkdir -p /data/adb/service.d && cat <<'HAYTOOL_EOF' > {path}\n{body}HAYTOOL_EOF\nchmod 755 {path}",
+        path = path,
+        body = script_body
+    );
+    let su_cmd = format!("su -c '{}'", cmd.replace('\'', "'\\''"));
+    let _ = run_adb_output(cfg, base_dir, &["-s", serial, "shell", &su_cmd])?;
+    Ok(format!("Açılışta otomatik başlatma kuruldu: {}", pkg))
+}
+
+/// Removes the auto-launch boot script for `pkg` (requires root).
+pub fn remove_app_boot_script(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+    pkg: &str,
+) -> Result<String, String> {
+    if !is_valid_package_name(pkg) {
+        return Err(format!("Geçersiz paket adı: {}", pkg));
+    }
+    let check = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "command -v su"])
+        .unwrap_or_default();
+    if check.trim().is_empty() {
+        return Err(
+            "Bu cihazda root (su) bulunamadı. Root'suz TV için tvQuickActions / Launch on Boot, telefon için MacroDroid / Tasker kullanın."
+                .to_string(),
+        );
+    }
+    let path = format!("/data/adb/service.d/haytool_autostart_{}.sh", pkg);
+    let cmd = format!("su -c \"rm -f {}\"", path);
+    let _ = run_adb_output(cfg, base_dir, &["-s", serial, "shell", &cmd])?;
+    Ok(format!("Açılışta otomatik başlatma kaldırıldı: {}", pkg))
+}
