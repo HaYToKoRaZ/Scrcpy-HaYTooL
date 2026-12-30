@@ -1,0 +1,21 @@
+{
+  "name": "Scrcpy HaYTooL",
+  "short_name": "Scrcpy HaYTooL",
+  "description": "Fast Rust launcher and settings manager for scrcpy on Windows and Linux.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0c1117",
+  "theme_color": "#1f7a70",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons8.ico",
+      "sizes": "any",
+      "type": "image/x-icon"
+    }
+  ]
+}

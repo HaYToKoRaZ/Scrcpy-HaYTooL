@@ -4,15 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Scrcpy HaYTooL — Windows &amp; Linux Launcher for scrcpy</title>
-  <meta name="description" content="Scrcpy HaYTooL is a fast Rust launcher and settings manager for scrcpy with Windows Taskbar Jump List support, zero CMD windows, LAN ADB scanner, APK manager, and 6 themes." />
+  <meta name="description" content="Scrcpy HaYTooL: Rust launcher and settings manager for scrcpy with Windows Taskbar Jump List, LAN ADB scanner, APK freeze/uninstall, and 6 themes." />
+  <meta name="author" content="HaYTo" />
+  <meta name="publisher" content="HaYTooL" />
   <link rel="canonical" href="https://haytokoraz.github.io/Scrcpy-HaYTooL/" />
+  <link rel="icon" type="image/x-icon" sizes="any" href="icons8.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <meta property="og:title" content="Scrcpy HaYTooL — Single Taskbar Icon Launcher for scrcpy" />
   <meta property="og:description" content="Pin once, launch USB/Wi-Fi devices from right-click Jump List, manage APKs, freeze apps, and capture screenshots on Windows &amp; Linux." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://haytokoraz.github.io/Scrcpy-HaYTooL/" />
   <meta property="og:image" content="https://haytokoraz.github.io/Scrcpy-HaYTooL/demo-en.svg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <link rel="icon" type="image/x-icon" href="icons8.ico" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -20,9 +24,10 @@
     "name": "Scrcpy HaYTooL",
     "operatingSystem": "Windows 10/11, Linux",
     "applicationCategory": "UtilitiesApplication",
-    "softwareVersion": "1.2.0",
+    "author": { "@type": "Person", "name": "HaYTo" },
+    "publisher": { "@type": "Organization", "name": "HaYTooL" },
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
-    "url": "https://github.com/HaYToKoRaZ/Scrcpy-HaYTooL"
+    "url": "https://haytokoraz.github.io/Scrcpy-HaYTooL/"
   }
   </script>
   <style>
@@ -73,18 +78,18 @@
     button.ctrl.active { background: var(--accent); color: #fff; }
     button.ctrl:focus-visible, a.cta:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 
-    .hero-copy { max-width: 720px; margin-bottom: 18px; }
-    .hero-copy h2 { font-size: 1.5rem; margin-bottom: 8px; }
+    .hero-copy { max-width: 760px; margin-bottom: 18px; }
+    .hero-copy h2 { font-size: 1.55rem; margin-bottom: 8px; }
     .hero-copy p { color: var(--muted); font-size: 1.03rem; }
 
     .showcase {
-      width: 100%; border-radius: 16px; border: 1px solid var(--border);
+      width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--border);
       display: block; margin: 18px 0 30px; box-shadow: 0 18px 46px rgba(0,0,0,0.22);
     }
 
     .grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(275px, 1fr));
-      gap: 16px; margin: 22px 0 30px;
+      gap: 16px; margin: 22px 0 28px;
     }
     .card {
       background: var(--surface); border: 1px solid var(--border);
@@ -92,6 +97,14 @@
     }
     .card h3 { font-size: 1.06rem; margin-bottom: 6px; color: var(--accent-hi); }
     .card p { color: var(--muted); font-size: 0.95rem; }
+
+    .overview {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 22px 24px; margin-bottom: 24px;
+    }
+    .overview h2 { font-size: 1.25rem; margin-bottom: 10px; color: var(--accent-hi); }
+    .overview p { color: var(--muted); margin-bottom: 10px; font-size: 0.96rem; }
+    .overview p:last-child { margin-bottom: 0; }
 
     .cta-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
     a.cta {
@@ -114,7 +127,7 @@
   <div class="wrap">
     <header>
       <div class="brand">
-        <img src="icons8.ico" alt="Scrcpy HaYTooL logo" />
+        <img src="icons8.ico" alt="Scrcpy HaYTooL logo" width="48" height="48" decoding="async" />
         <div>
           <h1>Scrcpy HaYTooL</h1>
           <p style="color:var(--muted);font-size:0.92rem;">Windows &amp; Linux AppImage</p>
@@ -122,11 +135,11 @@
       </div>
 
       <div class="controls" role="group" aria-label="Language and theme">
-        <button class="ctrl" id="btn-en" type="button" aria-pressed="true" onclick="setLang('en')">
+        <button class="ctrl" id="btn-en" type="button" aria-pressed="true" onclick="setLang('en', true)">
           <svg width="18" height="12" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" rx="2" fill="#012169"/><path d="M0,0 L24,16 M24,0 L0,16" stroke="#fff" stroke-width="2.6"/><path d="M0,0 L24,16 M24,0 L0,16" stroke="#C8102E" stroke-width="1.2"/><path d="M12,0 V16 M0,8 H24" stroke="#fff" stroke-width="4.4"/><path d="M12,0 V16 M0,8 H24" stroke="#C8102E" stroke-width="2.4"/></svg>
           EN
         </button>
-        <button class="ctrl" id="btn-tr" type="button" aria-pressed="false" onclick="setLang('tr')">
+        <button class="ctrl" id="btn-tr" type="button" aria-pressed="false" onclick="setLang('tr', true)">
           <svg width="18" height="12" viewBox="0 0 24 16" aria-hidden="true"><rect width="24" height="16" rx="2" fill="#E30A17"/><circle cx="9.6" cy="8" r="4.6" fill="#fff"/><circle cx="10.9" cy="8" r="3.7" fill="#E30A17"/><polygon points="15.3,8 17.5,8.7 16.2,6.8 16.2,9.2 17.5,7.3" fill="#fff"/></svg>
           TR
         </button>
@@ -140,19 +153,33 @@
         <p id="hero-sub">Pin Scrcpy-HaYTooL.exe once. Left-click opens your default USB device; right-click opens Wi-Fi profiles, Settings, and Restart ADB with zero CMD windows.</p>
       </section>
 
-      <img id="hero-img" class="showcase" src="demo-en.svg" alt="Scrcpy HaYTooL animated taskbar Jump List preview" />
+      <img id="hero-img" class="showcase" src="demo-en.svg" alt="Scrcpy HaYTooL animated taskbar Jump List preview" width="920" height="340" loading="eager" decoding="async" />
 
-      <section class="grid" id="features-grid"></section>
+      <section class="grid" id="features-grid">
+        <article class="card"><h3>Single Taskbar Icon</h3><p>All profiles group cleanly under the same Windows taskbar icon via AppUserModelID instead of spawning separate apps.</p></article>
+        <article class="card"><h3>Zero CMD Windows</h3><p>Runs silently in the background. Turn on Debug CMD Window per profile whenever you need live logs.</p></article>
+        <article class="card"><h3>LAN Scan &amp; One-Click Connect</h3><p>Find open ADB ports on your local network and trigger RSA authorization directly on Android TV or phone screens.</p></article>
+        <article class="card"><h3>APK &amp; Freeze Manager</h3><p>Install APKs, combine Source + State filters (User/System + Enabled/Frozen), force-stop, clear data, freeze/unfreeze, uninstall apps, wake or reboot devices, and take PNG screenshots.</p></article>
+        <article class="card"><h3>6 Themes &amp; Persistent State</h3><p>System, Dark, Light, YouTube, Discord, and Matrix themes with crisp Segoe UI fonts saved in HaYTooL-Scrcpy.json.</p></article>
+        <article class="card"><h3>Windows Setup, Portable &amp; Linux AppImage</h3><p>GitHub Actions bundles the latest Genymobile/scrcpy automatically and publishes SHA256SUMS.txt for verification.</p></article>
+      </section>
+
+      <section class="overview" id="overview-section">
+        <h2 id="ov-title">Why Scrcpy HaYTooL?</h2>
+        <p id="ov-p1">Using scrcpy across multiple Android phones, tablets, and Android TV boxes normally requires juggling batch scripts, console windows, IP addresses, and command-line flags. Scrcpy HaYTooL replaces all of that with a single native Rust launcher and a fast desktop settings manager.</p>
+        <p id="ov-p2">Every launch profile stores its own video bitrate, codec, resolution, audio source, control mode, power options, icon, and optional Debug CMD flag. Right-clicking the pinned launcher icon displays only the profiles you choose, while your default device opens instantly on left-click.</p>
+        <p id="ov-p3">No scrcpy binaries or personal configurations are committed to the repository. Release packages download the latest official Genymobile/scrcpy build automatically during CI and ship with SHA256SUMS.txt so every download can be verified.</p>
+      </section>
 
       <div class="cta-row">
-        <a class="cta primary" id="cta-dl" href="https://github.com/HaYToKoRaZ/Scrcpy-HaYTooL/releases/latest" target="_blank" rel="noopener">Download Latest Release</a>
-        <a class="cta alt" id="cta-gh" href="https://github.com/HaYToKoRaZ/Scrcpy-HaYTooL" target="_blank" rel="noopener">View Source on GitHub</a>
+        <a class="cta primary" id="cta-dl" href="https://github.com/HaYToKoRaZ/Scrcpy-HaYTooL/releases/latest" target="_blank" rel="nofollow noopener noreferrer">Download Latest Release</a>
+        <a class="cta alt" id="cta-gh" href="https://github.com/HaYToKoRaZ/Scrcpy-HaYTooL" target="_blank" rel="nofollow noopener noreferrer">View Source on GitHub</a>
       </div>
     </main>
 
     <footer>
-      <span id="foot-credit">Powered by <a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="noopener">Genymobile/scrcpy</a> · SHA256SUMS.txt included</span>
-      <span><a href="https://haytokoraz.github.io/" target="_blank" rel="noopener" id="foot-portal">More apps on HaYTooL Portal</a> · Apache-2.0 License</span>
+      <span id="foot-credit">Powered by <a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="nofollow noopener noreferrer">Genymobile/scrcpy</a> · SHA256SUMS.txt included</span>
+      <span><a href="https://haytokoraz.github.io/" target="_blank" rel="nofollow noopener noreferrer" id="foot-portal">More apps on HaYTooL Portal</a> · Apache-2.0 License</span>
     </footer>
   </div>
 
@@ -162,43 +189,59 @@
         title: "One taskbar icon for every Android device.",
         sub: "Pin Scrcpy-HaYTooL.exe once. Left-click opens your default USB device; right-click opens Wi-Fi profiles, Settings, and Restart ADB with zero CMD windows.",
         img: "demo-en.svg",
+        alt: "Scrcpy HaYTooL animated taskbar Jump List preview",
         dl: "Download Latest Release",
         gh: "View Source on GitHub",
-        credit: 'Powered by <a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="noopener">Genymobile/scrcpy</a> · SHA256SUMS.txt included',
-        portal: 'More apps on HaYTooL Portal',
+        credit: 'Powered by <a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="nofollow noopener noreferrer">Genymobile/scrcpy</a> · SHA256SUMS.txt included',
+        portal: "More apps on HaYTooL Portal",
+        ovTitle: "Why Scrcpy HaYTooL?",
+        ovP1: "Using scrcpy across multiple Android phones, tablets, and Android TV boxes normally requires juggling batch scripts, console windows, IP addresses, and command-line flags. Scrcpy HaYTooL replaces all of that with a single native Rust launcher and a fast desktop settings manager.",
+        ovP2: "Every launch profile stores its own video bitrate, codec, resolution, audio source, control mode, power options, icon, and optional Debug CMD flag. Right-clicking the pinned launcher icon displays only the profiles you choose, while your default device opens instantly on left-click.",
+        ovP3: "No scrcpy binaries or personal configurations are committed to the repository. Release packages download the latest official Genymobile/scrcpy build automatically during CI and ship with SHA256SUMS.txt so every download can be verified.",
         cards: [
           ["Single Taskbar Icon", "All profiles group cleanly under the same Windows taskbar icon via AppUserModelID instead of spawning separate apps."],
           ["Zero CMD Windows", "Runs silently in the background. Turn on Debug CMD Window per profile whenever you need live logs."],
           ["LAN Scan & One-Click Connect", "Find open ADB ports on your local network and trigger RSA authorization directly on Android TV or phone screens."],
           ["APK & Freeze Manager", "Install APKs, combine Source + State filters (User/System + Enabled/Frozen), force-stop, clear data, freeze/unfreeze, uninstall apps, wake or reboot devices, and take PNG screenshots."],
           ["6 Themes & Persistent State", "System, Dark, Light, YouTube, Discord, and Matrix themes with crisp Segoe UI fonts saved in HaYTooL-Scrcpy.json."],
-          ["Windows & Linux CI Releases", "GitHub Actions bundles the latest Genymobile/scrcpy automatically and publishes SHA256SUMS.txt."]
+          ["Windows Setup, Portable & Linux AppImage", "GitHub Actions bundles the latest Genymobile/scrcpy automatically and publishes SHA256SUMS.txt for verification."]
         ]
       },
       tr: {
         title: "Tüm Android cihazlarınız için tek görev çubuğu simgesi.",
         sub: "Scrcpy-HaYTooL.exe dosyasını bir kez sabitleyin. Sol tık varsayılan USB cihazınızı; sağ tık Wi-Fi profillerini, Ayarlar ve ADB Yeniden Başlat'ı CMD penceresi olmadan açar.",
         img: "demo-tr.svg",
+        alt: "Scrcpy HaYTooL animasyonlu görev çubuğu menüsü önizlemesi",
         dl: "Son Sürümü İndir",
         gh: "GitHub Kaynak Kodu",
-        credit: '<a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="noopener">Genymobile/scrcpy</a> tabanlı · SHA256SUMS.txt dahil',
-        portal: 'Diğer uygulamalar: HaYTooL Portal',
+        credit: '<a href="https://github.com/Genymobile/scrcpy" target="_blank" rel="nofollow noopener noreferrer">Genymobile/scrcpy</a> tabanlı · SHA256SUMS.txt dahil',
+        portal: "Diğer uygulamalar: HaYTooL Portal",
+        ovTitle: "Neden Scrcpy HaYTooL?",
+        ovP1: "Birden fazla Android telefon, tablet veya Android TV cihazında scrcpy kullanmak normalde .bat betikleri, CMD pencereleri, IP adresleri ve onlarca parametreyle uğraşmayı gerektirir. Scrcpy HaYTooL bunların tamamını tek bir hızlı Rust başlatıcısı ve modern ayar yöneticisiyle çözer.",
+        ovP2: "Her profil kendi bitrate, codec, çözünürlük, ses kaynağı, kontrol modu, güç seçenekleri, ikon ve isteğe bağlı Debug CMD ayarını saklar. Görev çubuğundaki simgeye sağ tıkladığınızda yalnızca seçtiğiniz profiller listelenir; sol tıkla varsayılan cihazınız anında açılır.",
+        ovP3: "Repoda hiçbir scrcpy ikili dosyası veya kişisel yapılandırma tutulmaz. GitHub Actions her sürümde en güncel resmi Genymobile/scrcpy paketini otomatik indirir ve doğrulama için SHA256SUMS.txt dosyasıyla birlikte yayınlar.",
         cards: [
           ["Tek Görev Çubuğu Simgesi", "Tüm profiller AppUserModelID ile tek simge altında toplanır; ayrı ayrı uygulamalar gibi açılmaz."],
           ["Sıfır CMD Penceresi", "Günlük kullanımda konsol penceresi açılmaz. Canlı log gerekirse profil bazlı Debug CMD seçeneğini açın."],
           ["Ağ Taraması ve Tek Tıkla Bağlan", "Yerel ağdaki açık ADB portlarını tarayın, Android TV ve telefonda RSA yetki onayını doğrudan tetikleyin."],
           ["APK ve Dondurma Yöneticisi", "APK yükleyin, Kaynak + Durum (Kullanıcı/Sistem + Aktif/Donmuş) filtreleyin, durdurun, veri silin, dondurun/çözün, kaldırın, cihazı uyandırın/yeniden başlatın ve ekran görüntüsü alın."],
           ["6 Tema ve Kalıcı Ayarlar", "Sistem, Koyu, Açık, YouTube, Discord ve Matrix temaları ile Segoe UI fontu; tüm ayarlar HaYTooL-Scrcpy.json içinde saklanır."],
-          ["Windows & Linux Release + SHA256", "GitHub Actions son Genymobile/scrcpy sürümünü otomatik paketler ve SHA256SUMS.txt yayınlar."]
+          ["Windows Setup, Portable & Linux AppImage", "GitHub Actions son Genymobile/scrcpy sürümünü otomatik paketler ve SHA256SUMS.txt yayınlar."]
         ]
       }
     };
 
-    function setLang(lang) {
-      const c = copy[lang] || copy.en;
-      document.documentElement.lang = lang;
-      localStorage.setItem("scrcpy_haytool_lang", lang);
-      document.title = lang === "tr"
+    function setLang(lang, updateUrl) {
+      const safe = lang === "tr" ? "tr" : "en";
+      const c = copy[safe];
+      document.documentElement.lang = safe;
+      localStorage.setItem("scrcpy_haytool_lang", safe);
+      if (updateUrl && window.history && window.history.replaceState) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("lang", safe);
+        window.history.replaceState(null, "", url.toString());
+      }
+      document.title = safe === "tr"
         ? "Scrcpy HaYTooL — Windows ve Linux için scrcpy Başlatıcı"
         : "Scrcpy HaYTooL — Windows & Linux Launcher for scrcpy";
       const metaDesc = document.querySelector('meta[name="description"]');
@@ -207,17 +250,19 @@
       document.getElementById("hero-sub").textContent = c.sub;
       const img = document.getElementById("hero-img");
       img.src = c.img;
-      img.alt = lang === "tr"
-        ? "Scrcpy HaYTooL animasyonlu görev çubuğu menüsü önizlemesi"
-        : "Scrcpy HaYTooL animated taskbar Jump List preview";
+      img.alt = c.alt;
+      document.getElementById("ov-title").textContent = c.ovTitle;
+      document.getElementById("ov-p1").textContent = c.ovP1;
+      document.getElementById("ov-p2").textContent = c.ovP2;
+      document.getElementById("ov-p3").textContent = c.ovP3;
       document.getElementById("cta-dl").textContent = c.dl;
       document.getElementById("cta-gh").textContent = c.gh;
       document.getElementById("foot-credit").innerHTML = c.credit;
       document.getElementById("foot-portal").textContent = c.portal;
-      document.getElementById("btn-en").classList.toggle("active", lang === "en");
-      document.getElementById("btn-tr").classList.toggle("active", lang === "tr");
-      document.getElementById("btn-en").setAttribute("aria-pressed", String(lang === "en"));
-      document.getElementById("btn-tr").setAttribute("aria-pressed", String(lang === "tr"));
+      document.getElementById("btn-en").classList.toggle("active", safe === "en");
+      document.getElementById("btn-tr").classList.toggle("active", safe === "tr");
+      document.getElementById("btn-en").setAttribute("aria-pressed", String(safe === "en"));
+      document.getElementById("btn-tr").setAttribute("aria-pressed", String(safe === "tr"));
       document.getElementById("features-grid").innerHTML = c.cards
         .map(([h, p]) => `<article class="card"><h3>${h}</h3><p>${p}</p></article>`)
         .join("");
@@ -239,7 +284,12 @@
     const savedTheme = localStorage.getItem("scrcpy_haytool_theme") ||
       (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     applyTheme(savedTheme);
-    setLang(localStorage.getItem("scrcpy_haytool_lang") || "en");
+
+    const urlLang = new URLSearchParams(window.location.search).get("lang");
+    const initLang = (urlLang === "tr" || urlLang === "en")
+      ? urlLang
+      : (localStorage.getItem("scrcpy_haytool_lang") || "en");
+    setLang(initLang, true);
   </script>
 </body>
 </html>
