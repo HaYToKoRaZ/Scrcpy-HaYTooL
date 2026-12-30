@@ -379,6 +379,146 @@ pub fn capture_screenshot(
     Ok(path)
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct ProcessEntry {
+    pub pid: String,
+    pub cpu: String,
+    pub mem: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct DeviceSnapshot {
+    pub model: String,
+    pub brand: String,
+    pub android_version: String,
+    pub sdk: String,
+    pub cpu_abi: String,
+    pub battery_level: String,
+    pub battery_temp: String,
+    pub ram_total_mb: u64,
+    pub ram_avail_mb: u64,
+    pub foreground_app: String,
+    pub gpu_info: String,
+    pub processes: Vec<ProcessEntry>,
+}
+
+fn parse_meminfo_kb(raw: &str, key: &str) -> u64 {
+    raw.lines()
+        .find(|l| l.starts_with(key))
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|n| n.parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+pub fn get_device_snapshot(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+) -> Result<DeviceSnapshot, String> {
+    let prop = |name: &str| {
+        run_adb_output(cfg, base_dir, &["-s", serial, "shell", "getprop", name])
+            .unwrap_or_default()
+    };
+    let model = prop("ro.product.model");
+    let brand = prop("ro.product.brand");
+    let android_version = prop("ro.build.version.release");
+    let sdk = prop("ro.build.version.sdk");
+    let cpu_abi = prop("ro.product.cpu.abi");
+
+    let mem_raw = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "cat", "/proc/meminfo"])
+        .unwrap_or_default();
+    let ram_total_mb = parse_meminfo_kb(&mem_raw, "MemTotal:") / 1024;
+    let ram_avail_mb = parse_meminfo_kb(&mem_raw, "MemAvailable:") / 1024;
+
+    let bat_raw =
+        run_adb_output(cfg, base_dir, &["-s", serial, "shell", "dumpsys", "battery"])
+            .unwrap_or_default();
+    let mut battery_level = String::from("—");
+    let mut battery_temp = String::from("—");
+    for line in bat_raw.lines() {
+        let t = line.trim();
+        if let Some(v) = t.strip_prefix("level:") {
+            battery_level = format!("{}%", v.trim());
+        } else if let Some(v) = t.strip_prefix("temperature:") {
+            if let Ok(raw_t) = v.trim().parse::<f32>() {
+                battery_temp = format!("{:.1} °C", raw_t / 10.0);
+            }
+        }
+    }
+
+    let act_raw = run_adb_output(
+        cfg,
+        base_dir,
+        &["-s", serial, "shell", "dumpsys", "activity", "activities"],
+    )
+    .unwrap_or_default();
+    let foreground_app = act_raw
+        .lines()
+        .find(|l| {
+            l.contains("topResumedActivity=")
+                || l.contains("mResumedActivity:")
+                || l.contains("ResumedActivity:")
+        })
+        .map(|l| l.trim().to_string())
+        .unwrap_or_else(|| "—".to_string());
+
+    let gpu_raw = run_adb_output(
+        cfg,
+        base_dir,
+        &["-s", serial, "shell", "cat", "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage"],
+    )
+    .unwrap_or_default();
+    let gpu_info = if gpu_raw.trim().is_empty() || gpu_raw.to_lowercase().contains("denied") {
+        "Root/vendor erişimi gerektirir".to_string()
+    } else {
+        gpu_raw.trim().to_string()
+    };
+
+    let top_raw = run_adb_output(
+        cfg,
+        base_dir,
+        &["-s", serial, "shell", "top", "-b", "-n", "1", "-m", "18"],
+    )
+    .unwrap_or_default();
+    let mut processes = Vec::new();
+    let mut in_table = false;
+    for line in top_raw.lines() {
+        let t = line.trim();
+        if t.starts_with("PID ") {
+            in_table = true;
+            continue;
+        }
+        if !in_table || t.is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = t.split_whitespace().collect();
+        if cols.len() >= 12 {
+            processes.push(ProcessEntry {
+                pid: cols[0].to_string(),
+                cpu: cols[8].to_string(),
+                mem: cols[9].to_string(),
+                name: cols[11..].join(" "),
+            });
+        }
+    }
+
+    Ok(DeviceSnapshot {
+        model,
+        brand,
+        android_version,
+        sdk,
+        cpu_abi,
+        battery_level,
+        battery_temp,
+        ram_total_mb,
+        ram_avail_mb,
+        foreground_app,
+        gpu_info,
+        processes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

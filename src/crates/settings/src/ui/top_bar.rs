@@ -178,6 +178,17 @@ pub fn render_top_bar(app: &mut SettingsApp, ctx: &egui::Context) {
                 {
                     app.refresh_adb_devices(ctx);
                 }
+                if ui
+                    .selectable_value(&mut app.tab, ActiveTab::Monitor, txt.pick("📊 Sistem İzleme", "📊 Device Monitor"))
+                    .on_hover_text(txt.pick("Cihaz özellikleri, RAM, pil, GPU, ön plan uygulaması ve çalışan süreçler.", "Device specs, RAM, battery, GPU, foreground app, and running processes."))
+                    .clicked()
+                {
+                    if app.selected_device.is_empty() {
+                        app.refresh_adb_devices(ctx);
+                    } else {
+                        app.refresh_device_snapshot(ctx);
+                    }
+                }
             });
         });
 }

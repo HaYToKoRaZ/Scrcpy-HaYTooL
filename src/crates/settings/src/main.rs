@@ -20,6 +20,14 @@ fn main() -> eframe::Result<()> {
         .with_min_inner_size([1160.0, 700.0])
         .with_title("Scrcpy HaYTooL Ayarları");
 
+    // Extract embedded 64x64 PNG payload from icons/settings.ico (offset 22) for crisp taskbar & Task Manager icon.
+    let ico_bytes = include_bytes!("../../../../icons/settings.ico");
+    if ico_bytes.len() > 22 && &ico_bytes[22..30] == b"\x89PNG\r\n\x1a\n" {
+        if let Ok(icon) = eframe::icon_data::from_png_bytes(&ico_bytes[22..]) {
+            viewport = viewport.with_icon(icon);
+        }
+    }
+
     if let (Some(x), Some(y)) = (cfg.window_x, cfg.window_y) {
         if x > -2000.0 && y > -2000.0 && x < 10000.0 && y < 10000.0 {
             viewport = viewport.with_position([x, y]);

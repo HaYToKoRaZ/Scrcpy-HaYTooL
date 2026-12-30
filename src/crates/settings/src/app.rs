@@ -1,7 +1,7 @@
 use crate::theme::{apply_mode, init_themes};
 use crate::ui;
 use eframe::egui;
-use haytool_scrcpy_core::adb::{self, AdbDevice, PackageSource, PackageState};
+use haytool_scrcpy_core::adb::{self, AdbDevice, DeviceSnapshot, PackageSource, PackageState};
 use haytool_scrcpy_core::config::{exe_base_dir, AppConfig, Language, Profile, ProfileKind, ThemeMode};
 use haytool_scrcpy_core::i18n::Texts;
 use haytool_scrcpy_core::netscan::{self, DiscoveredEndpoint};
@@ -16,6 +16,7 @@ use std::thread;
 pub enum ActiveTab {
     Profile,
     Apps,
+    Monitor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,7 @@ pub enum BgEvent {
     NetScan(Result<Vec<DiscoveredEndpoint>, String>),
     Devices(Result<Vec<AdbDevice>, String>),
     Packages(Result<Vec<String>, String>),
+    Snapshot(Result<DeviceSnapshot, String>),
     AdbActionDone(Result<String, String>, bool),
 }
 
@@ -60,6 +62,7 @@ pub struct SettingsApp {
     pub adb_pkg_state: PackageState,
     pub adb_filter: String,
     pub confirm_uninstall: Option<String>,
+    pub device_snapshot: Option<DeviceSnapshot>,
     pub last_rect: Option<egui::Rect>,
     pub update_banner: Option<AppUpdateInfo>,
 }
@@ -111,6 +114,7 @@ impl SettingsApp {
             adb_pkg_state: PackageState::Enabled,
             adb_filter: String::new(),
             confirm_uninstall: None,
+            device_snapshot: None,
             last_rect: None,
             update_banner: None,
         }
@@ -298,6 +302,25 @@ impl SettingsApp {
         thread::spawn(move || {
             let res = adb::list_devices(&cfg, &base_dir);
             let _ = tx.send(BgEvent::Devices(res));
+            ctx_c.request_repaint();
+        });
+    }
+
+    pub fn refresh_device_snapshot(&mut self, ctx: &egui::Context) {
+        if self.busy || self.selected_device.is_empty() {
+            return;
+        }
+        let cfg = self.cfg.clone();
+        let base_dir = self.base_dir.clone();
+        let serial = self.selected_device.clone();
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        self.busy = true;
+        let ctx_c = ctx.clone();
+
+        thread::spawn(move || {
+            let res = adb::get_device_snapshot(&cfg, &base_dir, &serial);
+            let _ = tx.send(BgEvent::Snapshot(res));
             ctx_c.request_repaint();
         });
     }
@@ -520,6 +543,18 @@ impl SettingsApp {
                         Err(e) => self.set_err(e),
                     }
                 }
+                BgEvent::Snapshot(res) => {
+                    self.busy = false;
+                    clear = true;
+                    match res {
+                        Ok(snap) => {
+                            let c = snap.processes.len();
+                            self.device_snapshot = Some(snap);
+                            self.set_ok(format!("Cihaz bilgileri güncellendi ({} süreç).", c));
+                        }
+                        Err(e) => self.set_err(e),
+                    }
+                }
                 BgEvent::Packages(res) => {
                     self.busy = false;
                     clear = true;
@@ -649,6 +684,7 @@ impl eframe::App for SettingsApp {
         match self.tab {
             ActiveTab::Profile => ui::editor::render_editor(self, ctx),
             ActiveTab::Apps => ui::apps::render_apps_tab(self, ctx),
+            ActiveTab::Monitor => ui::monitor::render_monitor_tab(self, ctx),
         }
     }
 
