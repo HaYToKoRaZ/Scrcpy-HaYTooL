@@ -242,10 +242,10 @@ pub fn update_jumplist(cfg: &AppConfig, base_dir: &Path) -> Result<usize, String
                 add_utility_tasks(&tasks, &mut count)?;
             }
 
-            // Cluster visible profiles by `p.group` without adding a "[Group]" prefix to titles.
+            // Cluster visible non-default profiles by `p.group` (default opens on left-click).
             let mut groups: BTreeMap<String, Vec<&Profile>> = BTreeMap::new();
             for p in &cfg.profiles {
-                if p.show_in_jumplist {
+                if p.show_in_jumplist && !p.is_default {
                     let g = p.group.trim().to_string();
                     groups.entry(g).or_default().push(p);
                 }
