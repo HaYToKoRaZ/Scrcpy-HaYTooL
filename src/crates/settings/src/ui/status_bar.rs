@@ -66,6 +66,24 @@ pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
                         .size(11.5)
                         .color(muted_color(ui)),
                     );
+                    if ui
+                        .add(
+                            egui::Label::new(
+                                egui::RichText::new("HaYTooL Portal")
+                                    .size(11.5)
+                                    .color(ui.visuals().selection.bg_fill),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(txt.pick(
+                            "Diğer HaYTooL uygulamaları: https://haytokoraz.github.io/",
+                            "More HaYTooL apps: https://haytokoraz.github.io/",
+                        ))
+                        .clicked()
+                    {
+                        ctx.open_url(egui::OpenUrl::new_tab("https://haytokoraz.github.io/"));
+                    }
                 });
             });
         });

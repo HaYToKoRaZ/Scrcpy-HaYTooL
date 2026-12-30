@@ -55,6 +55,7 @@ cargo build --release
 Special thanks to **[Genymobile/scrcpy](https://github.com/Genymobile/scrcpy)** for the amazing open-source Android screen mirroring tool.
 - Official repo: https://github.com/Genymobile/scrcpy
 - Official documentation: https://github.com/Genymobile/scrcpy/tree/master/doc
+- More apps by HaYTooL: https://haytokoraz.github.io/
 
 ---
 
@@ -88,3 +89,4 @@ cargo build --release
 Harika açık kaynak Android ekran yansıtma aracı için **[Genymobile/scrcpy](https://github.com/Genymobile/scrcpy)** ekibine teşekkürler.
 - Resmi repo: https://github.com/Genymobile/scrcpy
 - Resmi belgeler: https://github.com/Genymobile/scrcpy/tree/master/doc
+- Diğer HaYTooL uygulamaları: https://haytokoraz.github.io/
