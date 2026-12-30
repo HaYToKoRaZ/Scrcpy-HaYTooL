@@ -1,5 +1,5 @@
 use crate::app::SettingsApp;
-use crate::theme::{muted_color, ok_color};
+use crate::theme::{divider_color, muted_color, ok_color};
 use eframe::egui;
 use haytool_scrcpy_core::i18n::Texts;
 
@@ -8,21 +8,33 @@ pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
     let v = ctx.style().visuals.clone();
 
     egui::TopBottomPanel::bottom("status_bar")
+        .show_separator_line(false)
         .frame(
             egui::Frame::none()
-                .fill(v.window_fill)
-                .stroke(egui::Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
-                .inner_margin(egui::Margin::symmetric(12.0, 4.0)),
+                .fill(v.widgets.noninteractive.bg_fill)
+                .inner_margin(egui::Margin::symmetric(14.0, 6.0)),
         )
         .show(ctx, |ui| {
+            let panel_rect = ui.max_rect();
+            let y = panel_rect.top() - 5.5;
+            ui.painter().line_segment(
+                [egui::pos2(panel_rect.left() - 14.0, y), egui::pos2(panel_rect.right() + 14.0, y)],
+                egui::Stroke::new(1.0_f32, divider_color(ui)),
+            );
+
             ui.horizontal(|ui| {
-                let (icon, color) = if app.status_is_err {
-                    ("✖", ui.visuals().error_fg_color)
+                let color = if app.status_is_err {
+                    ui.visuals().error_fg_color
                 } else {
-                    ("●", ok_color(ui))
+                    ok_color(ui)
                 };
-                ui.label(egui::RichText::new(icon).color(color));
-                ui.colored_label(color, &app.status_msg);
+                let (dot_r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot_r.center(), 3.6, color);
+                ui.label(egui::RichText::new(&app.status_msg).size(12.0).color(if app.status_is_err {
+                    color
+                } else {
+                    v.text_color()
+                }));
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(info) = &app.update_banner {
@@ -35,9 +47,10 @@ pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
                                     .color(egui::Color32::WHITE),
                             )
                             .fill(badge_col)
-                            .rounding(egui::Rounding::same(10.0));
+                            .rounding(egui::Rounding::same(99.0));
                             if ui
                                 .add(btn)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
                                 .on_hover_text(txt.pick(
                                     "Yeni sürüm hazır! İndirmek için tıklayın.",
                                     "New version available! Click to open release page.",
@@ -58,7 +71,7 @@ pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
                     let total = app.cfg.profiles.len();
                     ui.label(
                         egui::RichText::new(format!(
-                            "v{} | HaYTooL-Scrcpy.json | {}{}",
+                            "v{} · {}{}",
                             haytool_scrcpy_core::updater::APP_VERSION,
                             txt.status_profile_count(vis, total),
                             app.scrcpy_version
@@ -66,12 +79,16 @@ pub fn render_status_bar(app: &SettingsApp, ctx: &egui::Context) {
                         .size(11.5)
                         .color(muted_color(ui)),
                     );
+
+                    ui.label(egui::RichText::new("·").size(11.5).color(muted_color(ui)));
+
                     if ui
                         .add(
                             egui::Label::new(
                                 egui::RichText::new("HaYTooL Portal")
                                     .size(11.5)
-                                    .color(ui.visuals().selection.bg_fill),
+                                    .strong()
+                                    .color(ui.visuals().hyperlink_color),
                             )
                             .sense(egui::Sense::click()),
                         )

@@ -34,6 +34,7 @@ pub enum BgEvent {
     Devices(Result<Vec<AdbDevice>, String>),
     Packages(Result<Vec<String>, String>),
     Snapshot(Result<DeviceSnapshot, String>),
+    Logcat(Result<String, String>),
     AdbActionDone(Result<String, String>, bool),
 }
 
@@ -62,6 +63,7 @@ pub struct SettingsApp {
     pub adb_filter: String,
     pub confirm_uninstall: Option<String>,
     pub device_snapshot: Option<DeviceSnapshot>,
+    pub logcat_text: Option<String>,
     pub last_rect: Option<egui::Rect>,
     pub update_banner: Option<AppUpdateInfo>,
 }
@@ -81,13 +83,20 @@ impl SettingsApp {
         let scrcpy_version = get_scrcpy_version(&cfg, &base_dir);
         let selected = cfg.profiles.iter().position(|p| p.is_default).unwrap_or(0);
 
-        // Silent non-blocking update check on startup
+        // Silent non-blocking update check + auto-connect all listed Wi-Fi ADB profiles on startup
         let (tx, rx) = mpsc::channel();
         let repo = cfg.app_update_repo.clone();
+        let cfg_bg = cfg.clone();
+        let base_bg = base_dir.clone();
         let ctx_c = cc.egui_ctx.clone();
         thread::spawn(move || {
             let info = updater::check_app_update(&repo);
             let _ = tx.send(BgEvent::AppUpdate(info));
+            for p in cfg_bg.profiles.iter().filter(|p| p.kind == ProfileKind::TcpIp && !p.ip.trim().is_empty()) {
+                let _ = adb::connect_tcpip(&cfg_bg, &base_bg, &p.ip, p.port);
+            }
+            let devs = adb::list_devices(&cfg_bg, &base_bg);
+            let _ = tx.send(BgEvent::Devices(devs));
             ctx_c.request_repaint();
         });
 
@@ -114,6 +123,7 @@ impl SettingsApp {
             adb_filter: String::new(),
             confirm_uninstall: None,
             device_snapshot: None,
+            logcat_text: None,
             last_rect: None,
             update_banner: None,
         }
@@ -293,14 +303,104 @@ impl SettingsApp {
         }
         let cfg = self.cfg.clone();
         let base_dir = self.base_dir.clone();
+        let active_wifi = self
+            .cfg
+            .profiles
+            .get(self.selected)
+            .filter(|p| p.kind == ProfileKind::TcpIp && !p.ip.trim().is_empty())
+            .map(|p| (p.ip.clone(), p.port));
         let (tx, rx) = mpsc::channel();
         self.rx = Some(rx);
         self.busy = true;
         let ctx_c = ctx.clone();
 
         thread::spawn(move || {
+            // Ensure active Wi-Fi profile is connected before listing devices.
+            if let Some((ip, port)) = active_wifi {
+                let _ = adb::connect_tcpip(&cfg, &base_dir, &ip, port);
+            }
             let res = adb::list_devices(&cfg, &base_dir);
             let _ = tx.send(BgEvent::Devices(res));
+            ctx_c.request_repaint();
+        });
+    }
+
+    pub fn pull_adb_apk(&mut self, ctx: &egui::Context, pkg: String, dest: PathBuf) {
+        if self.busy || self.selected_device.is_empty() {
+            return;
+        }
+        let cfg = self.cfg.clone();
+        let base_dir = self.base_dir.clone();
+        let serial = self.selected_device.clone();
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        self.busy = true;
+        self.set_ok(format!("APK yedekleniyor: {} ...", pkg));
+        let ctx_c = ctx.clone();
+        thread::spawn(move || {
+            let res = adb::pull_package_apk(&cfg, &base_dir, &serial, &pkg, &dest);
+            let _ = tx.send(BgEvent::AdbActionDone(res, false));
+            ctx_c.request_repaint();
+        });
+    }
+
+    pub fn push_adb_file(&mut self, ctx: &egui::Context, file: PathBuf) {
+        if self.busy || self.selected_device.is_empty() {
+            return;
+        }
+        let cfg = self.cfg.clone();
+        let base_dir = self.base_dir.clone();
+        let serial = self.selected_device.clone();
+        let remote_dir = self
+            .cfg
+            .profiles
+            .get(self.selected)
+            .map(|p| p.push_target.clone())
+            .unwrap_or_default();
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        self.busy = true;
+        self.set_ok(format!("Dosya gönderiliyor: {} ...", file.display()));
+        let ctx_c = ctx.clone();
+        thread::spawn(move || {
+            let res = adb::push_file_to_device(&cfg, &base_dir, &serial, &file, &remote_dir);
+            let _ = tx.send(BgEvent::AdbActionDone(res, false));
+            ctx_c.request_repaint();
+        });
+    }
+
+    pub fn open_logcat_snapshot(&mut self, ctx: &egui::Context) {
+        if self.busy || self.selected_device.is_empty() {
+            return;
+        }
+        let cfg = self.cfg.clone();
+        let base_dir = self.base_dir.clone();
+        let serial = self.selected_device.clone();
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        self.busy = true;
+        let ctx_c = ctx.clone();
+        thread::spawn(move || {
+            let res = adb::read_logcat_tail(&cfg, &base_dir, &serial, 150);
+            let _ = tx.send(BgEvent::Logcat(res));
+            ctx_c.request_repaint();
+        });
+    }
+
+    pub fn run_device_toggle_action(&mut self, ctx: &egui::Context, cmd: &'static str) {
+        if self.busy || self.selected_device.is_empty() {
+            return;
+        }
+        let cfg = self.cfg.clone();
+        let base_dir = self.base_dir.clone();
+        let serial = self.selected_device.clone();
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+        self.busy = true;
+        let ctx_c = ctx.clone();
+        thread::spawn(move || {
+            let res = adb::run_device_toggle(&cfg, &base_dir, &serial, cmd);
+            let _ = tx.send(BgEvent::AdbActionDone(res, false));
             ctx_c.request_repaint();
         });
     }
@@ -542,6 +642,17 @@ impl SettingsApp {
                         Err(e) => self.set_err(e),
                     }
                 }
+                BgEvent::Logcat(res) => {
+                    self.busy = false;
+                    clear = true;
+                    match res {
+                        Ok(txt) => {
+                            self.logcat_text = Some(txt);
+                            self.set_ok("Logcat yüklendi.");
+                        }
+                        Err(e) => self.set_err(e),
+                    }
+                }
                 BgEvent::Snapshot(res) => {
                     self.busy = false;
                     clear = true;
@@ -587,6 +698,15 @@ impl SettingsApp {
         }
         if reload_pkgs {
             self.load_adb_packages(ctx);
+        }
+        // Automatically fetch hardware snapshot once packages finish loading on the ADB tab.
+        if !self.busy
+            && self.tab == ActiveTab::Apps
+            && !self.selected_device.is_empty()
+            && self.device_snapshot.is_none()
+            && !self.adb_packages.is_empty()
+        {
+            self.refresh_device_snapshot(ctx);
         }
     }
 
@@ -692,6 +812,7 @@ impl eframe::App for SettingsApp {
             self.cfg.window_y = Some(r.min.y);
         }
         let _ = self.cfg.save(&self.base_dir);
+        let _ = haytool_scrcpy_core::runner::run_adb_reset(&self.cfg, &self.base_dir);
     }
 }
 

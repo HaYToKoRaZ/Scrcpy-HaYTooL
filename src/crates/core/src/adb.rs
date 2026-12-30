@@ -400,6 +400,9 @@ pub struct DeviceSnapshot {
     pub ram_avail_mb: u64,
     pub foreground_app: String,
     pub gpu_info: String,
+    pub storage_info: String,
+    pub display_info: String,
+    pub uptime_info: String,
     pub processes: Vec<ProcessEntry>,
 }
 
@@ -585,6 +588,43 @@ pub fn get_device_snapshot(
         }
     }
 
+    let storage_raw = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "df", "-h", "/data"])
+        .unwrap_or_default();
+    let storage_info = storage_raw
+        .lines()
+        .nth(1)
+        .map(|l| {
+            let c: Vec<&str> = l.split_whitespace().collect();
+            if c.len() >= 5 {
+                format!("{} / {} ({})", c[2], c[1], c[4])
+            } else {
+                l.trim().to_string()
+            }
+        })
+        .unwrap_or_else(|| "—".to_string());
+
+    let size_raw = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "wm", "size"])
+        .unwrap_or_default();
+    let dens_raw = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "wm", "density"])
+        .unwrap_or_default();
+    let sz = size_raw.lines().last().unwrap_or("").trim().replace("Physical size: ", "").replace("Override size: ", "");
+    let dn = dens_raw.lines().last().unwrap_or("").trim().replace("Physical density: ", "").replace("Override density: ", "");
+    let display_info = if sz.is_empty() {
+        "—".to_string()
+    } else if dn.is_empty() {
+        sz
+    } else {
+        format!("{} @ {} dpi", sz, dn)
+    };
+
+    let uptime_raw = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "uptime", "-p"])
+        .unwrap_or_default();
+    let uptime_info = if uptime_raw.trim().is_empty() {
+        "—".to_string()
+    } else {
+        uptime_raw.trim().to_string()
+    };
+
     Ok(DeviceSnapshot {
         model,
         brand,
@@ -597,8 +637,74 @@ pub fn get_device_snapshot(
         ram_avail_mb,
         foreground_app,
         gpu_info,
+        storage_info,
+        display_info,
+        uptime_info,
         processes,
     })
+}
+
+pub fn pull_package_apk(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+    package: &str,
+    dest_file: &Path,
+) -> Result<String, String> {
+    let raw = run_adb_output(cfg, base_dir, &["-s", serial, "shell", "pm", "path", package])?;
+    let remote = raw
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("package:"))
+        .ok_or_else(|| format!("APK yolu bulunamadı: {}", package))?
+        .trim();
+    let dest = dest_file.to_string_lossy();
+    run_adb_output(cfg, base_dir, &["-s", serial, "pull", remote, &dest])
+        .map(|_| format!("APK yedeklendi: {}", dest))
+}
+
+pub fn push_file_to_device(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+    local_file: &Path,
+    remote_dir: &str,
+) -> Result<String, String> {
+    let target = if remote_dir.trim().is_empty() {
+        "/sdcard/Download/"
+    } else {
+        remote_dir.trim()
+    };
+    let local_s = local_file.to_string_lossy();
+    run_adb_output(cfg, base_dir, &["-s", serial, "push", &local_s, target])
+        .map(|_| format!("Gönderildi: {} -> {}", local_file.display(), target))
+}
+
+pub fn read_logcat_tail(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+    lines: u32,
+) -> Result<String, String> {
+    let n = lines.to_string();
+    run_adb_output(cfg, base_dir, &["-s", serial, "logcat", "-d", "-t", &n])
+}
+
+pub fn run_device_toggle(
+    cfg: &AppConfig,
+    base_dir: &Path,
+    serial: &str,
+    cmd: &str,
+) -> Result<String, String> {
+    let args: Vec<&str> = match cmd {
+        "wifi_on" => vec!["-s", serial, "shell", "svc", "wifi", "enable"],
+        "wifi_off" => vec!["-s", serial, "shell", "svc", "wifi", "disable"],
+        "bt_on" => vec!["-s", serial, "shell", "svc", "bluetooth", "enable"],
+        "bt_off" => vec!["-s", serial, "shell", "svc", "bluetooth", "disable"],
+        "airplane_on" => vec!["-s", serial, "shell", "cmd", "connectivity", "airplane-mode", "enable"],
+        "airplane_off" => vec!["-s", serial, "shell", "cmd", "connectivity", "airplane-mode", "disable"],
+        _ => return Err(format!("Bilinmeyen anahtar: {}", cmd)),
+    };
+    run_adb_output(cfg, base_dir, &args).map(|_| format!("Uygulandı: {}", cmd))
 }
 
 #[cfg(test)]

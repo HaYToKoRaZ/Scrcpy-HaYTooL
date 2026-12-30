@@ -11,6 +11,8 @@ pub enum IconKind {
     Folder,
     Plus,
     Copy,
+    Camera,
+    Terminal,
 }
 
 /// Crisp painted rounded phone logo badge next to the application title.
@@ -18,22 +20,29 @@ pub fn draw_app_logo(ui: &mut egui::Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
     let p = ui.painter();
     let accent = ui.visuals().selection.bg_fill;
-    p.rect_filled(rect, Rounding::same(size * 0.24), accent);
-    let phone = rect.shrink2(Vec2::new(size * 0.28, size * 0.16));
-    p.rect_stroke(phone, Rounding::same(2.5), Stroke::new(1.8_f32, Color32::WHITE));
+    let hi = ui.visuals().widgets.hovered.bg_stroke.color;
+    p.rect_filled(rect, Rounding::same(size * 0.28), accent);
+    // Subtle top sheen
+    let top_half = Rect::from_min_max(rect.min, Pos2::new(rect.max.x, rect.center().y));
+    p.rect_filled(
+        top_half,
+        Rounding { nw: size * 0.28, ne: size * 0.28, sw: 0.0, se: 0.0 },
+        hi.linear_multiply(0.22),
+    );
+    let phone = rect.shrink2(Vec2::new(size * 0.27, size * 0.16));
+    p.rect_stroke(phone, Rounding::same(3.0), Stroke::new(1.8_f32, Color32::WHITE));
     p.circle_filled(
         Pos2::new(phone.center().x, phone.bottom() - 3.2),
         1.4_f32,
         Color32::WHITE,
     );
-    // Tiny play triangle inside screen
     let cx = phone.center().x;
     let cy = phone.center().y - 1.0;
     p.add(egui::Shape::convex_polygon(
         vec![
-            Pos2::new(cx - 2.5, cy - 3.5),
-            Pos2::new(cx + 3.5, cy),
-            Pos2::new(cx - 2.5, cy + 3.5),
+            Pos2::new(cx - 2.6, cy - 3.6),
+            Pos2::new(cx + 3.6, cy),
+            Pos2::new(cx - 2.6, cy + 3.6),
         ],
         Color32::WHITE,
         Stroke::NONE,
@@ -48,17 +57,17 @@ fn paint_icon(p: &egui::Painter, rect: Rect, kind: IconKind, col: Color32) {
         IconKind::Play => {
             p.add(egui::Shape::convex_polygon(
                 vec![
-                    Pos2::new(c.x - r * 0.7, c.y - r * 0.9),
-                    Pos2::new(c.x + r * 0.9, c.y),
-                    Pos2::new(c.x - r * 0.7, c.y + r * 0.9),
+                    Pos2::new(c.x - r * 0.65, c.y - r * 0.88),
+                    Pos2::new(c.x + r * 0.92, c.y),
+                    Pos2::new(c.x - r * 0.65, c.y + r * 0.88),
                 ],
                 col,
                 Stroke::NONE,
             ));
         }
         IconKind::Save => {
-            let box_r = Rect::from_center_size(c, Vec2::splat(r * 1.9));
-            p.rect_stroke(box_r, Rounding::same(1.5), s);
+            let box_r = Rect::from_center_size(c, Vec2::splat(r * 1.85));
+            p.rect_stroke(box_r, Rounding::same(2.0), s);
             let top = Rect::from_min_max(
                 Pos2::new(box_r.left() + 2.5, box_r.top() + 1.0),
                 Pos2::new(box_r.right() - 2.5, box_r.top() + 4.5),
@@ -66,9 +75,9 @@ fn paint_icon(p: &egui::Painter, rect: Rect, kind: IconKind, col: Color32) {
             p.rect_filled(top, Rounding::ZERO, col);
         }
         IconKind::Refresh => {
-            p.circle_stroke(c, r * 0.85, s);
+            p.circle_stroke(c, r * 0.82, s);
             p.line_segment(
-                [Pos2::new(c.x + r * 0.3, c.y - r * 0.95), Pos2::new(c.x + r * 0.95, c.y - r * 0.3)],
+                [Pos2::new(c.x + r * 0.25, c.y - r * 0.92), Pos2::new(c.x + r * 0.92, c.y - r * 0.25)],
                 s,
             );
         }
@@ -79,8 +88,8 @@ fn paint_icon(p: &egui::Painter, rect: Rect, kind: IconKind, col: Color32) {
             p.line_segment([Pos2::new(c.x - r * 0.85, c.y + r), Pos2::new(c.x + r * 0.85, c.y + r)], s);
         }
         IconKind::Folder => {
-            let f = Rect::from_center_size(Pos2::new(c.x, c.y + 1.0), Vec2::new(r * 2.1, r * 1.5));
-            p.rect_stroke(f, Rounding::same(1.5), s);
+            let f = Rect::from_center_size(Pos2::new(c.x, c.y + 1.0), Vec2::new(r * 2.0, r * 1.45));
+            p.rect_stroke(f, Rounding::same(2.0), s);
             p.line_segment(
                 [Pos2::new(f.left(), f.top()), Pos2::new(f.left() + r * 0.8, f.top() - 2.2)],
                 s,
@@ -91,10 +100,22 @@ fn paint_icon(p: &egui::Painter, rect: Rect, kind: IconKind, col: Color32) {
             p.line_segment([Pos2::new(c.x, c.y - r), Pos2::new(c.x, c.y + r)], s);
         }
         IconKind::Copy => {
-            let b1 = Rect::from_center_size(Pos2::new(c.x - 1.5, c.y - 1.5), Vec2::splat(r * 1.4));
-            let b2 = Rect::from_center_size(Pos2::new(c.x + 2.0, c.y + 2.0), Vec2::splat(r * 1.4));
-            p.rect_stroke(b1, Rounding::same(1.0), s);
-            p.rect_stroke(b2, Rounding::same(1.0), s);
+            let b1 = Rect::from_center_size(Pos2::new(c.x - 1.5, c.y - 1.5), Vec2::splat(r * 1.35));
+            let b2 = Rect::from_center_size(Pos2::new(c.x + 2.0, c.y + 2.0), Vec2::splat(r * 1.35));
+            p.rect_stroke(b1, Rounding::same(1.5), s);
+            p.rect_stroke(b2, Rounding::same(1.5), s);
+        }
+        IconKind::Camera => {
+            let body = Rect::from_center_size(Pos2::new(c.x, c.y + 0.8), Vec2::new(r * 2.1, r * 1.45));
+            p.rect_stroke(body, Rounding::same(2.0), s);
+            p.circle_stroke(Pos2::new(c.x, c.y + 0.8), r * 0.44, s);
+        }
+        IconKind::Terminal => {
+            let body = Rect::from_center_size(c, Vec2::new(r * 2.1, r * 1.55));
+            p.rect_stroke(body, Rounding::same(2.0), s);
+            p.line_segment([Pos2::new(c.x - r * 0.55, c.y - r * 0.25), Pos2::new(c.x - r * 0.15, c.y)], s);
+            p.line_segment([Pos2::new(c.x - r * 0.55, c.y + r * 0.25), Pos2::new(c.x - r * 0.15, c.y)], s);
+            p.line_segment([Pos2::new(c.x + r * 0.1, c.y + r * 0.25), Pos2::new(c.x + r * 0.6, c.y + r * 0.25)], s);
         }
     }
 }
@@ -188,13 +209,14 @@ pub fn draw_device_icon(p: &egui::Painter, rect: Rect, icon_path: &str) {
     }
 }
 
-/// Visual row of clickable device icon badges (shows the icons directly, no text clutter).
+/// Visual row of clickable device icon tiles.
 pub fn device_icon_picker(ui: &mut egui::Ui, current: &mut String, lang: Language) -> bool {
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
         for &(path, tr, en, bg, ac) in DEVICE_ICONS {
             let selected = current == path;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
             let tip = match lang {
                 Language::Tr => tr,
                 Language::En => en,
@@ -203,15 +225,15 @@ pub fn device_icon_picker(ui: &mut egui::Ui, current: &mut String, lang: Languag
             if selected {
                 p.rect(
                     rect,
-                    Rounding::same(6.0),
-                    ac.linear_multiply(0.22),
-                    Stroke::new(1.5_f32, ac),
+                    Rounding::same(9.0),
+                    ac.linear_multiply(0.24),
+                    Stroke::new(1.8_f32, ac),
                 );
             } else if resp.hovered() {
-                p.rect_filled(rect, Rounding::same(6.0), bg.linear_multiply(0.8));
+                p.rect_filled(rect, Rounding::same(9.0), bg.linear_multiply(0.85));
             }
-            draw_device_icon(p, rect.shrink(3.0), path);
-            if resp.on_hover_text(tip).clicked() {
+            draw_device_icon(p, rect.shrink(3.5), path);
+            if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked() {
                 *current = path.to_string();
                 changed = true;
             }
@@ -220,7 +242,144 @@ pub fn device_icon_picker(ui: &mut egui::Ui, current: &mut String, lang: Languag
     changed
 }
 
-/// Crisp vector-icon + text button with accent option for primary actions.
+/// Modern segmented pill tab (replaces raw Win98 selectable_value tabs).
+pub fn segmented_tab(ui: &mut egui::Ui, selected: bool, label: &str, tooltip: &str) -> Response {
+    let font = egui::FontId::proportional(13.0);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE);
+    let size = Vec2::new(galley.size().x + 24.0, 28.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip);
+
+    let v = ui.visuals();
+    let (bg, fg) = if selected {
+        (v.selection.bg_fill, v.selection.stroke.color)
+    } else if resp.hovered() {
+        (v.widgets.hovered.bg_fill, v.text_color())
+    } else {
+        (Color32::TRANSPARENT, muted_color(ui))
+    };
+
+    let p = ui.painter();
+    p.rect_filled(rect, Rounding::same(7.5), bg);
+    p.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, fg);
+    resp
+}
+
+/// Modern interactive toggle pill chip (replaces dense walls of raw checkboxes).
+pub fn toggle_chip(ui: &mut egui::Ui, checked: &mut bool, label: &str, tooltip: &str) -> bool {
+    let font = egui::FontId::proportional(12.2);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE);
+    let size = Vec2::new(galley.size().x + 28.0, 26.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip);
+    let clicked = resp.clicked();
+    if clicked {
+        *checked = !*checked;
+    }
+
+    let v = ui.visuals();
+    let ac = v.selection.bg_fill;
+    let (bg, stroke, dot_col, fg) = if *checked {
+        (
+            ac.linear_multiply(if v.dark_mode { 0.24 } else { 0.16 }),
+            Stroke::new(1.2_f32, ac),
+            if v.dark_mode { v.widgets.hovered.bg_stroke.color } else { ac },
+            v.text_color(),
+        )
+    } else if resp.hovered() {
+        (
+            v.widgets.hovered.bg_fill,
+            Stroke::new(1.0_f32, v.widgets.hovered.bg_stroke.color),
+            muted_color(ui),
+            v.text_color(),
+        )
+    } else {
+        (
+            v.extreme_bg_color,
+            Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color),
+            muted_color(ui).linear_multiply(0.55),
+            muted_color(ui),
+        )
+    };
+
+    let p = ui.painter();
+    p.rect(rect, Rounding::same(99.0), bg, stroke);
+    let dot_c = Pos2::new(rect.left() + 11.0, rect.center().y);
+    if *checked {
+        p.circle_filled(dot_c, 3.6, dot_col);
+    } else {
+        p.circle_stroke(dot_c, 3.4, Stroke::new(1.2_f32, dot_col));
+    }
+    p.text(
+        Pos2::new(rect.left() + 20.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        font,
+        fg,
+    );
+    clicked
+}
+
+/// Modern KPI metric tile for the ADB Hardware Monitor (fills column width evenly).
+pub fn stat_tile(
+    ui: &mut egui::Ui,
+    title: &str,
+    value: &str,
+    sub: &str,
+    progress: Option<f32>,
+    tooltip: Option<&str>,
+) {
+    let v = ui.visuals().clone();
+    let full_tip = match tooltip {
+        Some(t) => format!("{}\n{}\n\n{}", value, sub, t),
+        None => {
+            if sub.is_empty() {
+                value.to_string()
+            } else {
+                format!("{}\n{}", value, sub)
+            }
+        }
+    };
+    let frame_resp = egui::Frame::none()
+        .fill(v.extreme_bg_color)
+        .stroke(Stroke::new(1.0_f32, v.widgets.noninteractive.bg_stroke.color))
+        .rounding(Rounding::same(10.0))
+        .inner_margin(egui::Margin::symmetric(11.0, 9.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_min_height(74.0);
+            ui.label(egui::RichText::new(title).size(10.8).strong().color(muted_color(ui)));
+            ui.add_space(2.0);
+            ui.add(egui::Label::new(egui::RichText::new(value).size(14.0).strong()).truncate());
+            if let Some(frac) = progress {
+                ui.add_space(2.0);
+                let f = frac.clamp(0.0, 1.0);
+                let (bar_rect, _) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width().max(60.0), 5.0), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(bar_rect, Rounding::same(99.0), v.widgets.inactive.bg_fill);
+                let fill_col = if f > 0.85 {
+                    v.error_fg_color
+                } else if f > 0.65 {
+                    v.warn_fg_color
+                } else {
+                    v.selection.bg_fill
+                };
+                let fill_rect = Rect::from_min_size(bar_rect.min, Vec2::new(bar_rect.width() * f, bar_rect.height()));
+                p.rect_filled(fill_rect, Rounding::same(99.0), fill_col);
+            }
+            if !sub.is_empty() {
+                ui.add_space(1.0);
+                ui.add(
+                    egui::Label::new(egui::RichText::new(sub).size(11.0).color(muted_color(ui))).truncate(),
+                );
+            }
+        })
+        .response;
+    frame_resp.on_hover_text(full_tip);
+}
+
+/// Crisp vector-icon + text button with modern rounded corners and hover states.
 pub fn icon_button(
     ui: &mut egui::Ui,
     icon: IconKind,
@@ -231,17 +390,22 @@ pub fn icon_button(
 ) -> Response {
     let font = egui::FontId::proportional(13.0);
     let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE);
-    let width = galley.size().x + 34.0;
-    let height = 27.0;
+    let width = galley.size().x + 36.0;
+    let height = 30.0;
     let (rect, resp) = ui.allocate_exact_size(
         Vec2::new(width, height),
         if enabled { Sense::click() } else { Sense::hover() },
     );
-    let resp = resp.on_hover_text(tooltip);
+    let resp = if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+    .on_hover_text(tooltip);
 
     let v = ui.visuals();
     let (bg, border, fg) = if !enabled {
-        (v.widgets.inactive.bg_fill, v.widgets.noninteractive.bg_stroke.color, muted_color(ui))
+        (v.widgets.inactive.bg_fill.linear_multiply(0.65), v.widgets.noninteractive.bg_stroke.color, muted_color(ui))
     } else if primary {
         let base = v.selection.bg_fill;
         let fill = if resp.hovered() {
@@ -249,7 +413,7 @@ pub fn icon_button(
         } else {
             base
         };
-        (fill, base, v.selection.stroke.color)
+        (fill, fill, v.selection.stroke.color)
     } else if resp.hovered() {
         (v.widgets.hovered.bg_fill, v.widgets.hovered.bg_stroke.color, v.text_color())
     } else {
@@ -257,11 +421,11 @@ pub fn icon_button(
     };
 
     let p = ui.painter();
-    p.rect(rect, Rounding::same(6.0), bg, Stroke::new(1.0_f32, border));
-    let icon_rect = Rect::from_min_size(Pos2::new(rect.left() + 7.0, rect.top() + 5.0), Vec2::splat(17.0));
+    p.rect(rect, Rounding::same(8.0), bg, Stroke::new(1.0_f32, border));
+    let icon_rect = Rect::from_min_size(Pos2::new(rect.left() + 8.0, rect.center().y - 8.5), Vec2::splat(17.0));
     paint_icon(p, icon_rect, icon, fg);
     p.text(
-        Pos2::new(rect.left() + 27.0, rect.center().y),
+        Pos2::new(rect.left() + 28.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         label,
         font,
@@ -271,7 +435,7 @@ pub fn icon_button(
 }
 
 pub fn draw_flag(painter: &egui::Painter, rect: Rect, lang: Language) {
-    let r = Rounding::same(2.0);
+    let r = Rounding::same(2.5);
     match lang {
         Language::Tr => {
             painter.rect_filled(rect, r, Color32::from_rgb(227, 10, 23));
@@ -306,9 +470,9 @@ pub fn draw_flag(painter: &egui::Painter, rect: Rect, lang: Language) {
 }
 
 pub fn flag_lang_button(ui: &mut egui::Ui, lang: Language, selected: bool, tooltip: &str) -> Response {
-    let size = Vec2::new(49.0, 26.0);
+    let size = Vec2::new(50.0, 28.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let resp = resp.on_hover_text(tooltip);
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tooltip);
 
     let v = ui.visuals();
     let bg = if selected {
@@ -316,17 +480,12 @@ pub fn flag_lang_button(ui: &mut egui::Ui, lang: Language, selected: bool, toolt
     } else if resp.hovered() {
         v.widgets.hovered.bg_fill
     } else {
-        v.widgets.inactive.bg_fill
-    };
-    let border = if selected {
-        v.selection.bg_fill
-    } else {
-        v.widgets.noninteractive.bg_stroke.color
+        Color32::TRANSPARENT
     };
     let text_col = if selected { Color32::WHITE } else { muted_color(ui) };
 
     let painter = ui.painter();
-    painter.rect(rect, Rounding::same(6.0), bg, Stroke::new(1.0_f32, border));
+    painter.rect_filled(rect, Rounding::same(7.0), bg);
     let flag_rect = Rect::from_min_size(Pos2::new(rect.left() + 6.0, rect.center().y - 5.5), Vec2::new(16.0, 11.0));
     draw_flag(painter, flag_rect, lang);
     painter.text(
@@ -342,21 +501,21 @@ pub fn flag_lang_button(ui: &mut egui::Ui, lang: Language, selected: bool, toolt
 pub fn kind_badge(ui: &mut egui::Ui, kind: &ProfileKind) {
     let dark = ui.visuals().dark_mode;
     let (bg, fg) = match (kind, dark) {
-        (ProfileKind::Usb, true) => (Color32::from_rgb(25, 82, 112), Color32::from_rgb(160, 224, 255)),
-        (ProfileKind::Usb, false) => (Color32::from_rgb(214, 236, 250), Color32::from_rgb(14, 78, 120)),
-        (ProfileKind::TcpIp, true) => (Color32::from_rgb(28, 92, 74), Color32::from_rgb(164, 240, 208)),
-        (ProfileKind::TcpIp, false) => (Color32::from_rgb(212, 242, 230), Color32::from_rgb(14, 96, 68)),
-        (ProfileKind::Serial, true) => (Color32::from_rgb(92, 68, 30), Color32::from_rgb(255, 220, 150)),
-        (ProfileKind::Serial, false) => (Color32::from_rgb(250, 236, 204), Color32::from_rgb(122, 78, 8)),
-        (ProfileKind::CustomCommand, true) => (Color32::from_rgb(76, 52, 102), Color32::from_rgb(220, 196, 255)),
-        (ProfileKind::CustomCommand, false) => (Color32::from_rgb(234, 222, 248), Color32::from_rgb(82, 42, 126)),
-        (_, true) => (Color32::from_rgb(56, 62, 72), Color32::LIGHT_GRAY),
-        (_, false) => (Color32::from_rgb(226, 230, 236), Color32::DARK_GRAY),
+        (ProfileKind::Usb, true) => (Color32::from_rgb(20, 62, 88), Color32::from_rgb(125, 211, 252)),
+        (ProfileKind::Usb, false) => (Color32::from_rgb(224, 242, 254), Color32::from_rgb(3, 105, 161)),
+        (ProfileKind::TcpIp, true) => (Color32::from_rgb(17, 68, 56), Color32::from_rgb(110, 231, 183)),
+        (ProfileKind::TcpIp, false) => (Color32::from_rgb(209, 250, 229), Color32::from_rgb(4, 120, 87)),
+        (ProfileKind::Serial, true) => (Color32::from_rgb(78, 56, 22), Color32::from_rgb(253, 224, 71)),
+        (ProfileKind::Serial, false) => (Color32::from_rgb(254, 243, 199), Color32::from_rgb(146, 64, 14)),
+        (ProfileKind::CustomCommand, true) => (Color32::from_rgb(64, 42, 92), Color32::from_rgb(216, 180, 254)),
+        (ProfileKind::CustomCommand, false) => (Color32::from_rgb(243, 232, 255), Color32::from_rgb(107, 33, 168)),
+        (_, true) => (Color32::from_rgb(48, 54, 64), Color32::LIGHT_GRAY),
+        (_, false) => (Color32::from_rgb(226, 232, 240), Color32::DARK_GRAY),
     };
     egui::Frame::none()
         .fill(bg)
-        .rounding(Rounding::same(4.0))
-        .inner_margin(egui::Margin::symmetric(4.5, 1.0))
+        .rounding(Rounding::same(99.0))
+        .inner_margin(egui::Margin::symmetric(6.5, 1.5))
         .show(ui, |ui| {
             ui.label(egui::RichText::new(kind.badge()).size(9.5).color(fg).strong());
         });
@@ -371,11 +530,11 @@ pub fn combo_row(
     default_label: &str,
     tip: &str,
 ) -> bool {
-    ui.label(label).on_hover_text(tip);
+    ui.label(egui::RichText::new(label).color(muted_color(ui))).on_hover_text(tip);
     let mut ch = false;
     let display = if val.is_empty() { default_label } else { val.as_str() };
     egui::ComboBox::from_id_salt(id)
-        .width(ui.available_width().max(110.0))
+        .width(ui.available_width().max(115.0))
         .selected_text(display)
         .show_ui(ui, |ui| {
             if ui.selectable_label(val.is_empty(), default_label).clicked() {
@@ -405,17 +564,17 @@ pub fn preset_text_row(
     default_label: &str,
     tip: &str,
 ) -> bool {
-    ui.label(label).on_hover_text(tip);
+    ui.label(egui::RichText::new(label).color(muted_color(ui))).on_hover_text(tip);
     let mut ch = false;
     ui.horizontal(|ui| {
-        let text_w = (ui.available_width() - 92.0).max(70.0);
+        let text_w = (ui.available_width() - 96.0).max(70.0);
         ch |= ui
             .add(egui::TextEdit::singleline(val).desired_width(text_w))
             .on_hover_text(tip)
             .changed();
         egui::ComboBox::from_id_salt(id)
-            .width(84.0)
-            .selected_text(if val.is_empty() { default_label } else { "▾" })
+            .width(86.0)
+            .selected_text(if val.is_empty() { default_label } else { "..." })
             .show_ui(ui, |ui| {
                 if ui.selectable_label(val.is_empty(), default_label).clicked() {
                     val.clear();

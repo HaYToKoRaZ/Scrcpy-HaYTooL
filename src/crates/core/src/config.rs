@@ -273,7 +273,7 @@ impl Default for Profile {
             disable_screensaver: true,
             power_off_on_close: false,
             no_power_on: false,
-            kill_adb_on_close: false,
+            kill_adb_on_close: true,
             start_app: String::new(),
 
             push_target: String::new(),
