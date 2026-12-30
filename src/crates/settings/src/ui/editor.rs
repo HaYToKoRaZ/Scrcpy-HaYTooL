@@ -704,221 +704,117 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
 
                         card_frame(&cols[1]).show(&mut cols[1], |ui| {
                             ui.set_width(ui.available_width());
-                            ui.label(
-                                egui::RichText::new(txt.pick(
-                                    "Ses Çıkışı (Ek Araçsız — Native Windows)",
-                                    "Audio Output (Built-in — No External Tool)",
-                                ))
-                                .size(14.0)
-                                .strong(),
-                            );
-                            ui.add_space(3.0);
-                            ui.label(
-                                egui::RichText::new(txt.pick(
-                                    "Windows varsayılanına dokunmadan SADECE bu profilin scrcpy sesini seçilen cihaza yönlendirir. Hiçbir ek program gerekmez.",
-                                    "Routes ONLY this profile's scrcpy audio to the selected device without touching Windows default. Zero external tools required.",
-                                ))
-                                .size(11.5)
-                                .color(muted_color(ui)),
-                            );
-                            ui.add_space(8.0);
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(txt.pick("Hedef Ses Cihazı:", "Target Audio Device:")).size(12.0).color(muted_color(ui)));
-                                let sel_txt = if p.audio_device_id.is_empty() {
-                                    txt.pick("Varsayılan (Windows)", "Default (Windows)").to_string()
-                                } else if !p.audio_device_name.is_empty() {
-                                    p.audio_device_name.clone()
-                                } else {
-                                    p.audio_device_id.clone()
-                                };
-                                egui::ComboBox::from_id_salt("native_audio_combo")
-                                    .width((ui.available_width() - 96.0).max(150.0))
-                                    .selected_text(sel_txt)
-                                    .show_ui(ui, |ui| {
-                                        if ui
-                                            .selectable_label(
-                                                p.audio_device_id.is_empty(),
-                                                txt.pick("Varsayılan (Windows)", "Default (Windows)"),
+                                ui.label(
+                                    egui::RichText::new(txt.pick("Ses Çıkışı Yönlendirme", "Audio Output Routing"))
+                                        .size(14.0)
+                                        .strong(),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    pill_track_frame(ui).show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 2.0;
+                                            if segmented_tab(
+                                                ui,
+                                                !p.audio_use_svv,
+                                                "Native Windows",
+                                                txt.pick(
+                                                    "Ek program gerektirmeyen yerleşik Windows ses yönlendirme.",
+                                                    "Built-in Windows audio routing (no external tool required).",
+                                                ),
                                             )
                                             .clicked()
-                                        {
-                                            p.audio_device_id.clear();
-                                            p.audio_device_name.clear();
-                                            changed = true;
-                                        }
-                                        for dev in &native_audio_list {
-                                            if ui
-                                                .selectable_label(p.audio_device_id == dev.id, &dev.name)
-                                                .on_hover_text(&dev.id)
-                                                .clicked()
                                             {
-                                                p.audio_device_id = dev.id.clone();
-                                                p.audio_device_name = dev.name.clone();
+                                                p.audio_use_svv = false;
+                                                p.audio_output_on_launch.clear();
+                                                p.audio_output_on_exit.clear();
                                                 changed = true;
                                             }
-                                        }
-                                    })
-                                    .response
-                                    .on_hover_text(txt.pick(
-                                        "Seçilen cihaz yalnızca bu scrcpy oturumu için kullanılır; PC'deki diğer sesler etkilenmez.",
-                                        "Selected device is used only for this scrcpy session; other PC audio is unaffected.",
-                                    ));
-                                if ui
-                                    .button(egui::RichText::new(txt.pick("Yenile", "Refresh")).size(11.5))
-                                    .on_hover_text(txt.pick(
-                                        "Bağlı Windows ses çıkış cihazlarını yeniden listeler.",
-                                        "Rescans active Windows playback devices.",
-                                    ))
-                                    .clicked()
-                                {
-                                    refresh_native_audio = true;
-                                }
-                            });
-                            ui.add_space(10.0);
-                            ui.separator();
-                            ui.add_space(6.0);
-                            ui.label(
-                                egui::RichText::new(txt.pick(
-                                    "Gelişmiş: Özel Ses Komutu (İsteğe Bağlı)",
-                                    "Advanced: Custom Audio Command (Optional)",
-                                ))
-                                .size(12.0)
-                                .strong()
-                                .color(muted_color(ui)),
-                            );
-                            ui.add_space(8.0);
-                            egui::Grid::new("auto_aud")
-                                .num_columns(2)
-                                .spacing([12.0, 8.0])
-                                .min_col_width(135.0)
-                                .show(ui, |ui| {
-                                    changed |= row_text(
-                                        ui,
-                                        txt.pick("Açılışta Ses Komutu", "On Launch Audio Cmd"),
-                                        &mut p.audio_output_on_launch,
-                                        txt.pick(
-                                            "Örn: SoundVolumeView.exe /SetDefault \"HDMI\" all",
-                                            "Example: SoundVolumeView.exe /SetDefault \"HDMI\" all",
-                                        ),
-                                    );
-                                    changed |= row_text(
-                                        ui,
-                                        txt.pick("Kapanışta Ses Komutu", "On Exit Audio Cmd"),
-                                        &mut p.audio_output_on_exit,
-                                        txt.pick(
-                                            "Örn: SoundVolumeView.exe /SetDefault \"Hoparlör\" all",
-                                            "Example: SoundVolumeView.exe /SetDefault \"Speakers\" all",
-                                        ),
-                                    );
+                                            if segmented_tab(
+                                                ui,
+                                                p.audio_use_svv,
+                                                "SoundVolumeView",
+                                                txt.pick(
+                                                    "NirSoft SoundVolumeView.exe ile ses yönlendirme (Windows 11 25H2 için önerilir).",
+                                                    "Audio routing via NirSoft SoundVolumeView.exe (recommended on Windows 11 25H2).",
+                                                ),
+                                            )
+                                            .clicked()
+                                            {
+                                                p.audio_use_svv = true;
+                                                p.audio_device_id.clear();
+                                                p.audio_device_name.clear();
+                                                changed = true;
+                                            }
+                                        });
+                                    });
                                 });
-                            ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new("SoundVolumeView.exe").size(11.5).color(muted_color(ui)))
-                                    .on_hover_text(txt.pick(
-                                        "NirSoft SoundVolumeView.exe yolu. Ses çıkışlarını taramak ve değiştirmek için kullanılır.",
-                                        "Path to NirSoft SoundVolumeView.exe used to scan and switch audio outputs.",
-                                    ));
-                                let w = (ui.available_width() - 165.0).max(90.0);
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut svv_path_local)
-                                        .margin(egui::Margin::symmetric(7.0, 4.0))
-                                        .desired_width(w),
-                                )
-                                .on_hover_text(txt.pick(
-                                    "SoundVolumeView.exe dosyasının bilgisayardaki tam yolu.",
-                                    "Full path to SoundVolumeView.exe on your PC.",
-                                ));
-                                if ui
-                                    .button(egui::RichText::new(txt.pick("Seç...", "Browse...")).size(11.5))
-                                    .on_hover_text(txt.pick(
-                                        "Bilgisayardan SoundVolumeView.exe dosyasını seçin.",
-                                        "Browse and select SoundVolumeView.exe from your PC.",
-                                    ))
-                                    .clicked()
-                                {
-                                    pick_svv = true;
-                                }
-                                if ui
-                                    .button(egui::RichText::new(txt.pick("Ses Cihazlarını Tara", "Scan Audio")).size(11.5))
-                                    .on_hover_text(txt.pick(
-                                        "Windows'taki tüm aktif ses çıkış cihazlarını (kulaklık, hoparlör, monitör HDMI vb.) listeler.",
-                                        "Lists all active Windows playback devices (headsets, speakers, HDMI monitors, etc.).",
-                                    ))
-                                    .clicked()
-                                {
-                                    scan_audio = true;
-                                }
                             });
-                            if !audio_outputs_local.is_empty() {
-                                ui.add_space(6.0);
+                            ui.add_space(6.0);
+
+                            if !p.audio_use_svv {
                                 ui.label(
                                     egui::RichText::new(txt.pick(
-                                        "Sadece scrcpy: Windows varsayılanına dokunmadan yalnızca scrcpy sesini gönderir. Açılış/Kapanış: tüm Windows sesini değiştirir.",
-                                        "scrcpy Only: routes only scrcpy audio without changing Windows default. Launch/Exit: switches system default audio.",
+                                        "Windows varsayılanına dokunmadan SADECE bu profilin scrcpy sesini seçilen cihaza yönlendirir. Hiçbir ek program gerekmez.",
+                                        "Routes ONLY this profile's scrcpy audio to the selected device without touching Windows default. Zero external tools required.",
                                     ))
-                                    .size(11.0)
+                                    .size(11.5)
                                     .color(muted_color(ui)),
                                 );
-                                ui.add_space(3.0);
-                                egui::ScrollArea::vertical()
-                                    .id_salt("svv_devices_scroll")
-                                    .max_height(150.0)
-                                    .show(ui, |ui| {
-                                        for (label, target_id) in &audio_outputs_local {
-                                            let cmd_global = format!(
-                                                "\"{}\" /SetDefault \"{}\" all",
-                                                svv_path_local.trim().trim_matches('"'),
-                                                target_id
-                                            );
-                                            let cmd_app_only = format!(
-                                                "\"{}\" /SetAppDefault \"{}\" all scrcpy.exe",
-                                                svv_path_local.trim().trim_matches('"'),
-                                                target_id
-                                            );
-                                            ui.horizontal(|ui| {
-                                                ui.add(egui::Label::new(egui::RichText::new(label).size(11.8)).truncate())
-                                                    .on_hover_text(format!("{}\nID: {}", label, target_id));
-                                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                    if ui
-                                                        .button(egui::RichText::new(txt.pick("Kapanış", "Exit")).size(10.8))
-                                                        .on_hover_text(txt.pick(
-                                                            "scrcpy kapanınca Windows varsayılan ses çıkışını bu cihaza geri döndürür.",
-                                                            "Restores Windows default audio output to this device when scrcpy exits.",
-                                                        ))
-                                                        .clicked()
-                                                    {
-                                                        p.audio_output_on_exit = cmd_global.clone();
-                                                        changed = true;
-                                                    }
-                                                    if ui
-                                                        .button(egui::RichText::new(txt.pick("Açılış", "Launch")).size(10.8))
-                                                        .on_hover_text(txt.pick(
-                                                            "scrcpy açılırken Windows varsayılan ses çıkışını bu cihaz yapar.",
-                                                            "Switches Windows default audio output to this device on launch.",
-                                                        ))
-                                                        .clicked()
-                                                    {
-                                                        p.audio_output_on_launch = cmd_global;
-                                                        changed = true;
-                                                    }
-                                                    if ui
-                                                        .button(egui::RichText::new(txt.pick("Sadece scrcpy", "scrcpy Only")).size(10.8))
-                                                        .on_hover_text(txt.pick(
-                                                            "Windows varsayılan ses çıkışına dokunmadan SADECE scrcpy.exe sesini bu cihaza yönlendirir (kapanış komutu gerekmez).",
-                                                            "Routes ONLY scrcpy.exe audio to this device without touching Windows default (no exit command needed).",
-                                                        ))
-                                                        .clicked()
-                                                    {
-                                                        p.audio_output_on_launch = cmd_app_only;
-                                                        p.audio_output_on_exit.clear();
-                                                        changed = true;
-                                                    }
-                                                });
-                                            });
-                                        }
-                                    });
-                            } else {
                                 ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(txt.pick("Hedef Ses Cihazı:", "Target Audio Device:")).size(12.0).color(muted_color(ui)));
+                                    let sel_txt = if p.audio_device_id.is_empty() {
+                                        txt.pick("Varsayılan (Windows)", "Default (Windows)").to_string()
+                                    } else if !p.audio_device_name.is_empty() {
+                                        p.audio_device_name.clone()
+                                    } else {
+                                        p.audio_device_id.clone()
+                                    };
+                                    egui::ComboBox::from_id_salt("native_audio_combo")
+                                        .width((ui.available_width() - 96.0).max(150.0))
+                                        .selected_text(sel_txt)
+                                        .show_ui(ui, |ui| {
+                                            if ui
+                                                .selectable_label(
+                                                    p.audio_device_id.is_empty(),
+                                                    txt.pick("Varsayılan (Windows)", "Default (Windows)"),
+                                                )
+                                                .clicked()
+                                            {
+                                                p.audio_device_id.clear();
+                                                p.audio_device_name.clear();
+                                                changed = true;
+                                            }
+                                            for dev in &native_audio_list {
+                                                if ui
+                                                    .selectable_label(p.audio_device_id == dev.id, &dev.name)
+                                                    .on_hover_text(&dev.id)
+                                                    .clicked()
+                                                {
+                                                    p.audio_device_id = dev.id.clone();
+                                                    p.audio_device_name = dev.name.clone();
+                                                    changed = true;
+                                                }
+                                            }
+                                        })
+                                        .response
+                                        .on_hover_text(txt.pick(
+                                            "Seçilen cihaz yalnızca bu scrcpy oturumu için kullanılır; kapanınca otomatik varsayılana döner.",
+                                            "Selected device is used only for this scrcpy session; resets to default automatically on exit.",
+                                        ));
+                                    if ui
+                                        .button(egui::RichText::new(txt.pick("Yenile", "Refresh")).size(11.5))
+                                        .on_hover_text(txt.pick(
+                                            "Bağlı Windows ses çıkış cihazlarını yeniden listeler.",
+                                            "Rescans active Windows playback devices.",
+                                        ))
+                                        .clicked()
+                                    {
+                                        refresh_native_audio = true;
+                                    }
+                                });
+                            } else {
                                 egui::Frame::none()
                                     .fill(v.extreme_bg_color)
                                     .stroke(egui::Stroke::new(1.0_f32, divider_color(ui)))
@@ -926,17 +822,221 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
                                     .inner_margin(egui::Margin::symmetric(12.0, 9.0))
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
-                                        ui.label(egui::RichText::new(txt.pick("Nasıl Kullanılır?", "How to Use")).size(12.0).strong());
-                                        ui.add_space(2.0);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(txt.pick(
+                                                    "Neden SoundVolumeView.exe?",
+                                                    "Why SoundVolumeView.exe?",
+                                                ))
+                                                .size(12.0)
+                                                .strong(),
+                                            );
+                                            if ui
+                                                .add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(txt.pick(
+                                                            "Resmi İndirme Sayfası (NirSoft)",
+                                                            "Official Download (NirSoft)",
+                                                        ))
+                                                        .size(11.5)
+                                                        .strong()
+                                                        .color(v.hyperlink_color)
+                                                        .underline(),
+                                                    )
+                                                    .sense(egui::Sense::click()),
+                                                )
+                                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                                .on_hover_text("https://www.nirsoft.net/utils/sound_volume_view.html")
+                                                .clicked()
+                                            {
+                                                ctx.open_url(egui::OpenUrl::new_tab(
+                                                    "https://www.nirsoft.net/utils/sound_volume_view.html",
+                                                ));
+                                            }
+                                        });
+                                        ui.add_space(3.0);
                                         ui.label(
                                             egui::RichText::new(txt.pick(
-                                                "Yukarıdan 'Ses Cihazlarını Tara'ya basın; çıkan listeden Açılış ve Kapanış ses çıkışınızı tek tıkla seçin.",
-                                                "Click 'Scan Audio' above, then pick your Launch and Exit audio outputs in one click.",
+                                                "Windows 11 25H2 uygulama bazlı ses yönlendirme için resmi bir komut sunmaz; scrcpy.exe adını değiştirmek fare profillerini bozar.\n1) Linkten indirip çıkarın.  2) 'Seç...' ile SoundVolumeView.exe gösterin.  3) 'Ses Cihazlarını Tara'ya basın.  4) 'Sadece scrcpy' seçin — scrcpy kapanınca otomatik varsayılana döner.",
+                                                "Windows 11 25H2 provides no official CLI for per-app audio routing, and renaming scrcpy.exe breaks mouse profiles.\n1) Download & extract.  2) Pick SoundVolumeView.exe.  3) Click 'Scan Audio'.  4) Click 'scrcpy Only' — resets to default automatically on exit.",
                                             ))
-                                            .size(11.2)
+                                            .size(11.0)
                                             .color(muted_color(ui)),
                                         );
                                     });
+                                ui.add_space(8.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new("SoundVolumeView.exe").size(11.5).color(muted_color(ui)))
+                                        .on_hover_text(txt.pick(
+                                            "NirSoft SoundVolumeView.exe yolu.",
+                                            "Path to NirSoft SoundVolumeView.exe.",
+                                        ));
+                                    let w = (ui.available_width() - 165.0).max(90.0);
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut svv_path_local)
+                                            .margin(egui::Margin::symmetric(7.0, 4.0))
+                                            .desired_width(w),
+                                    )
+                                    .on_hover_text(txt.pick(
+                                        "SoundVolumeView.exe dosyasının tam yolu.",
+                                        "Full path to SoundVolumeView.exe.",
+                                    ));
+                                    if ui
+                                        .button(egui::RichText::new(txt.pick("Seç...", "Browse...")).size(11.5))
+                                        .on_hover_text(txt.pick("SoundVolumeView.exe dosyasını seçin.", "Browse for SoundVolumeView.exe."))
+                                        .clicked()
+                                    {
+                                        pick_svv = true;
+                                    }
+                                    if ui
+                                        .button(egui::RichText::new(txt.pick("Ses Cihazlarını Tara", "Scan Audio")).size(11.5))
+                                        .on_hover_text(txt.pick("Windows ses çıkış cihazlarını listeler.", "Lists Windows playback devices."))
+                                        .clicked()
+                                    {
+                                        scan_audio = true;
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                egui::Grid::new("auto_aud")
+                                    .num_columns(2)
+                                    .spacing([12.0, 6.0])
+                                    .min_col_width(135.0)
+                                    .show(ui, |ui| {
+                                        changed |= row_text(
+                                            ui,
+                                            txt.pick("Açılışta Ses Komutu", "On Launch Audio Cmd"),
+                                            &mut p.audio_output_on_launch,
+                                            txt.pick("Listeden tıkladığınızda otomatik dolar.", "Auto-filled when you click a device below."),
+                                        );
+                                        changed |= row_text(
+                                            ui,
+                                            txt.pick("Kapanışta Ses Komutu", "On Exit Audio Cmd"),
+                                            &mut p.audio_output_on_exit,
+                                            txt.pick(
+                                                "Sadece scrcpy seçildiğinde scrcpy kapanınca otomatik varsayılana sıfırlanır. Sistem genelinde değiştirmek için Kapanış butonuna basın.",
+                                                "Automatically resets to default on exit for 'scrcpy Only'. Use 'Exit' to restore system-wide default.",
+                                            ),
+                                        );
+                                    });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    egui::RichText::new(
+                                        if p.audio_output_on_launch.to_ascii_lowercase().contains("/setappdefault")
+                                            || p.audio_output_on_launch.trim().is_empty()
+                                        {
+                                            txt.pick(
+                                                "ℹ 'Sadece scrcpy' modunda Kapanış boş bırakılırsa scrcpy kapandığında ses otomatik Varsayılan (Windows)'a döner.",
+                                                "ℹ In 'scrcpy Only' mode, leaving Exit empty automatically resets audio to Default (Windows) when scrcpy closes.",
+                                            )
+                                        } else {
+                                            txt.pick(
+                                                "⚠ 'Açılış' (/SetDefault) modunda Kapanış boş kalırsa Windows sesi seçili cihazda kalır — dönmesi için ana cihazınızda 'Kapanış' seçin.",
+                                                "⚠ In 'Launch' (/SetDefault) mode, leaving Exit empty keeps Windows audio on that device — click 'Exit' on your main device to restore.",
+                                            )
+                                        },
+                                    )
+                                    .size(11.0)
+                                    .color(if p.audio_output_on_launch.to_ascii_lowercase().contains("/setappdefault")
+                                        || p.audio_output_on_launch.trim().is_empty()
+                                    {
+                                        muted_color(ui)
+                                    } else {
+                                        v.warn_fg_color
+                                    }),
+                                );
+                                ui.add_space(5.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui
+                                        .button(egui::RichText::new(txt.pick("🔊 Açılış: Windows Varsayılanı (Sadece scrcpy)", "🔊 Launch: Windows Default (scrcpy Only)")).size(11.2))
+                                        .on_hover_text(txt.pick(
+                                            "Windows genel sesine (SteelSeries Sonar vb.) dokunmadan SADECE scrcpy.exe'yi Windows varsayılanına döndürür.",
+                                            "Routes ONLY scrcpy.exe back to Windows default without touching system audio (SteelSeries Sonar, etc.).",
+                                        ))
+                                        .clicked()
+                                    {
+                                        p.audio_output_on_launch = format!(
+                                            "\"{}\" /SetAppDefault DefaultRenderDevice all scrcpy.exe",
+                                            svv_path_local.trim().trim_matches('"')
+                                        );
+                                        p.audio_output_on_exit.clear();
+                                        changed = true;
+                                    }
+                                    if ui
+                                        .button(egui::RichText::new(txt.pick("↺ Temizle", "↺ Clear")).size(11.2))
+                                        .on_hover_text(txt.pick(
+                                            "Bu profilin ses komutlarını temizler.",
+                                            "Clears this profile's audio commands.",
+                                        ))
+                                        .clicked()
+                                    {
+                                        p.audio_output_on_launch.clear();
+                                        p.audio_output_on_exit.clear();
+                                        changed = true;
+                                    }
+                                });
+                                if !audio_outputs_local.is_empty() {
+                                    ui.add_space(6.0);
+                                    egui::ScrollArea::vertical()
+                                        .id_salt("svv_devices_scroll")
+                                        .max_height(150.0)
+                                        .show(ui, |ui| {
+                                            for (label, target_id) in &audio_outputs_local {
+                                                let cmd_global = format!(
+                                                    "\"{}\" /SetDefault \"{}\" all",
+                                                    svv_path_local.trim().trim_matches('"'),
+                                                    target_id
+                                                );
+                                                let cmd_app_only = format!(
+                                                    "\"{}\" /SetAppDefault \"{}\" all scrcpy.exe",
+                                                    svv_path_local.trim().trim_matches('"'),
+                                                    target_id
+                                                );
+                                                ui.horizontal(|ui| {
+                                                    ui.add(egui::Label::new(egui::RichText::new(label).size(11.8)).truncate())
+                                                        .on_hover_text(format!("{}\nID: {}", label, target_id));
+                                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                        if ui
+                                                            .button(egui::RichText::new(txt.pick("Kapanış", "Exit")).size(10.8))
+                                                            .on_hover_text(txt.pick(
+                                                                "scrcpy kapanınca Windows varsayılan ses çıkışını bu cihaza döndürür.",
+                                                                "Restores Windows default audio to this device on exit.",
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            p.audio_output_on_exit = cmd_global.clone();
+                                                            changed = true;
+                                                        }
+                                                        if ui
+                                                            .button(egui::RichText::new(txt.pick("Açılış", "Launch")).size(10.8))
+                                                            .on_hover_text(txt.pick(
+                                                                "scrcpy açılırken Windows varsayılan ses çıkışını bu cihaz yapar.",
+                                                                "Switches Windows default audio to this device on launch.",
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            p.audio_output_on_launch = cmd_global;
+                                                            changed = true;
+                                                        }
+                                                        if ui
+                                                            .button(egui::RichText::new(txt.pick("Sadece scrcpy", "scrcpy Only")).size(10.8))
+                                                            .on_hover_text(txt.pick(
+                                                                "Sadece scrcpy.exe sesini bu cihaza gönderir; scrcpy kapanınca otomatik DefaultRenderDevice (Windows varsayılanı) yapar.",
+                                                                "Routes only scrcpy.exe audio here and automatically resets to DefaultRenderDevice on exit.",
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            p.audio_output_on_launch = cmd_app_only;
+                                                            p.audio_output_on_exit = format!(
+                                                                "\"{}\" /SetAppDefault DefaultRenderDevice all scrcpy.exe",
+                                                                svv_path_local.trim().trim_matches('"')
+                                                            );
+                                                            changed = true;
+                                                        }
+                                                    });
+                                                });
+                                            }
+                                        });
+                                }
                             }
                         });
                     });
@@ -967,14 +1067,20 @@ pub fn render_editor(app: &mut SettingsApp, ctx: &egui::Context) {
                         .changed();
                 });
                 ui.add_space(7.0);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(txt.section_preview()).size(12.5).strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let prev_w = ui.available_width();
+                ui.allocate_ui_with_layout(
+                    egui::vec2(prev_w, 30.0),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        ui.add_space(4.0);
                         if icon_button(ui, IconKind::Copy, txt.btn_copy_cmd(), txt.tip_copy_cmd(), false, true).clicked() {
                             copy_clicked = true;
                         }
-                    });
-                });
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(txt.section_preview()).size(12.5).strong());
+                        });
+                    },
+                );
                 let preview = if p.kind == ProfileKind::CustomCommand {
                     p.extra_args.clone()
                 } else {

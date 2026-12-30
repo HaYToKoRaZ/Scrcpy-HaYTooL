@@ -165,6 +165,103 @@ mod win_impl {
         ) -> windows::core::HRESULT,
     }
 
+    /// Removes any Windows persisted per-app audio endpoint override for executables matching
+    /// `exe_suffix` (e.g. `"scrcpy.exe"` under `main\bin\scrcpy\`).
+    /// Prevents a monitor-audio profile from permanently hijacking other profiles.
+    pub fn clear_persisted_app_audio_for_exe(exe_suffix: &str) {
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegDeleteKeyW, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY,
+            HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_SZ,
+        };
+        let suffix_lower = exe_suffix.trim().to_ascii_lowercase();
+        if suffix_lower.is_empty() {
+            return;
+        }
+        let base_sub = HSTRING::from(r"Software\Microsoft\Multimedia\Audio\DefaultEndpoint");
+        unsafe {
+            let mut root = HKEY::default();
+            if RegOpenKeyExW(
+                HKEY_CURRENT_USER,
+                PCWSTR(base_sub.as_ptr()),
+                0,
+                KEY_READ | KEY_WRITE,
+                &mut root,
+            )
+            .is_err()
+            {
+                return;
+            }
+
+            let mut to_delete: Vec<String> = Vec::new();
+            let mut idx = 0u32;
+            loop {
+                let mut name_buf = [0u16; 256];
+                let mut name_len = name_buf.len() as u32;
+                let res = RegEnumKeyExW(
+                    root,
+                    idx,
+                    windows::core::PWSTR(name_buf.as_mut_ptr()),
+                    &mut name_len,
+                    None,
+                    windows::core::PWSTR::null(),
+                    None,
+                    None,
+                );
+                if res.is_err() {
+                    break;
+                }
+                idx += 1;
+                let sub_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+                let sub_hs = HSTRING::from(sub_name.as_str());
+                let mut sub_key = HKEY::default();
+                if RegOpenKeyExW(root, PCWSTR(sub_hs.as_ptr()), 0, KEY_READ, &mut sub_key).is_ok() {
+                    let mut val_buf = [0u8; 2048];
+                    let mut val_len = val_buf.len() as u32;
+                    let mut val_type = REG_SZ;
+                    let q = RegQueryValueExW(
+                        sub_key,
+                        PCWSTR::null(),
+                        None,
+                        Some(&mut val_type),
+                        Some(val_buf.as_mut_ptr()),
+                        Some(&mut val_len),
+                    );
+                    let _ = RegCloseKey(sub_key);
+                    if q.is_ok() && val_type == REG_SZ && val_len >= 2 {
+                        let u16_slice: &[u16] = std::slice::from_raw_parts(
+                            val_buf.as_ptr() as *const u16,
+                            (val_len as usize) / 2,
+                        );
+                        let end = u16_slice.iter().position(|&c| c == 0).unwrap_or(u16_slice.len());
+                        let s = String::from_utf16_lossy(&u16_slice[..end]).to_ascii_lowercase();
+                        if s.ends_with(&suffix_lower) {
+                            to_delete.push(sub_name);
+                        }
+                    }
+                }
+            }
+
+            for name in to_delete {
+                let name_hs = HSTRING::from(name.as_str());
+                let _ = RegDeleteKeyW(root, PCWSTR(name_hs.as_ptr()));
+            }
+            let _ = RegCloseKey(root);
+        }
+    }
+
+    /// Converts a bare MMDevice ID (`{0.0.0.00000000}.{guid}`) to the full SWD render
+    /// interface path expected by Windows 10/11 `IAudioPolicyConfigFactory`.
+    pub fn to_swd_render_path(device_id: &str) -> String {
+        let trimmed = device_id.trim();
+        if trimmed.is_empty() || trimmed.starts_with(r"\\?\SWD#") {
+            return trimmed.to_string();
+        }
+        format!(
+            r"\\?\SWD#MMDEVAPI#{}#{{e6327cad-dcec-4949-ae8a-991e976a79d2}}",
+            trimmed
+        )
+    }
+
     /// Routes a specific running process (by PID) to `device_id` without changing Windows default.
     pub fn set_app_default_audio_endpoint(pid: u32, device_id: &str) -> Result<(), String> {
         if device_id.trim().is_empty() || pid == 0 {
@@ -192,7 +289,8 @@ mod win_impl {
             }
 
             let vtbl = *(ptr as *const *const IAudioPolicyConfigFactoryVtbl);
-            let dev_hs = HSTRING::from(device_id.trim());
+            let full_id = to_swd_render_path(device_id);
+            let dev_hs = HSTRING::from(full_id.as_str());
             // Pass underlying HSTRING raw handle (windows::core::HSTRING is repr(transparent) around *mut c_void)
             let raw_hs: *mut core::ffi::c_void = std::mem::transmute_copy(&dev_hs);
             let mut last_err = None;
@@ -211,8 +309,8 @@ mod win_impl {
             ((*vtbl).release)(ptr);
             if let Some(e) = last_err {
                 return Err(format!(
-                    "Uygulama ses çıkışı ayarlanamadı (PID {}): {:?}",
-                    pid, e
+                    "Uygulama ses çıkışı ayarlanamadı (PID {}, {}): {:?}",
+                    pid, full_id, e
                 ));
             }
             Ok(())
@@ -243,6 +341,13 @@ pub fn set_system_default_audio_endpoint(device_id: &str) -> Result<(), String> 
     }
 }
 
+pub fn clear_persisted_app_audio_for_exe(exe_suffix: &str) {
+    #[cfg(windows)]
+    win_impl::clear_persisted_app_audio_for_exe(exe_suffix);
+    #[cfg(not(windows))]
+    let _ = exe_suffix;
+}
+
 pub fn set_app_default_audio_endpoint(pid: u32, device_id: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -252,5 +357,19 @@ pub fn set_app_default_audio_endpoint(pid: u32, device_id: &str) -> Result<(), S
     {
         let _ = (pid, device_id);
         Ok(())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::win_impl::to_swd_render_path;
+
+    #[test]
+    fn formats_swd_render_device_path() {
+        let id = "{0.0.0.00000000}.{6bb8ee5c-c359-4ce6-ac34-1d41a088f06e}";
+        assert_eq!(
+            to_swd_render_path(id),
+            r"\\?\SWD#MMDEVAPI#{0.0.0.00000000}.{6bb8ee5c-c359-4ce6-ac34-1d41a088f06e}#{e6327cad-dcec-4949-ae8a-991e976a79d2}"
+        );
     }
 }

@@ -25,5 +25,6 @@ windows = { version = "0.58", features = [
     "Win32_Media_Audio",
     "Win32_Devices_FunctionDiscovery",
     "Win32_System_WinRT",
+    "Win32_System_Registry",
 ] }
 windows-core = "0.58"

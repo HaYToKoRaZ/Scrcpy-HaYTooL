@@ -300,18 +300,36 @@ pub fn run_hook_command(raw: &str, base_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn has_hooks(profile: &Profile) -> bool {
+/// Finds `SoundVolumeView.exe` from any profile's audio command so profiles with default audio
+/// can also reset a live `scrcpy.exe` PID back to `DefaultRenderDevice`.
+fn find_svv_exe_in_config(cfg: &AppConfig) -> Option<String> {
+    for p in &cfg.profiles {
+        for raw in [&p.audio_output_on_launch, &p.audio_output_on_exit] {
+            if let Some((prog, _)) = split_args_safe(raw).split_first() {
+                if prog.to_ascii_lowercase().ends_with("soundvolumeview.exe")
+                    && Path::new(prog).exists()
+                {
+                    return Some(prog.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn has_hooks(cfg: &AppConfig, profile: &Profile) -> bool {
     !profile.pre_launch_cmd.trim().is_empty()
         || !profile.post_exit_cmd.trim().is_empty()
         || !profile.audio_device_id.trim().is_empty()
         || !profile.audio_output_on_launch.trim().is_empty()
         || !profile.audio_output_on_exit.trim().is_empty()
+        || find_svv_exe_in_config(cfg).is_some()
 }
 
 /// Non-blocking launcher for GUI callers: runs pre/post monitor & audio hooks on a background thread
 /// so the Settings window never freezes while waiting for scrcpy to exit.
 pub fn launch_profile_bg(cfg: &AppConfig, profile: &Profile, base_dir: &Path) -> Result<(), String> {
-    if !has_hooks(profile) {
+    if !has_hooks(cfg, profile) {
         return launch_profile(cfg, profile, base_dir);
     }
     let cfg_c = cfg.clone();
@@ -362,22 +380,40 @@ pub fn launch_profile(cfg: &AppConfig, profile: &Profile, base_dir: &Path) -> Re
                 return Err(format!("scrcpy.exe bulunamadı: {}", scrcpy.display()));
             }
 
-            // Pre-launch automation: optional monitor enable + global audio output switch + settle delay
+            // Pre-launch automation:
+            // 1) Enable monitor FIRST and wait `pre_launch_delay_ms` so HDMI audio endpoint wakes up!
+            // 2) THEN switch global default audio output (/SetDefault) + brief 250ms settle before scrcpy spawns.
             let audio_is_per_app = profile
                 .audio_output_on_launch
                 .to_ascii_lowercase()
                 .contains("/setappdefault");
             let _ = run_hook_command(&profile.pre_launch_cmd, base_dir);
-            if !audio_is_per_app {
-                let _ = run_hook_command(&profile.audio_output_on_launch, base_dir);
-            }
-            if (!profile.pre_launch_cmd.trim().is_empty()
-                || (!audio_is_per_app && !profile.audio_output_on_launch.trim().is_empty()))
-                && profile.pre_launch_delay_ms > 0
-            {
+            if !profile.pre_launch_cmd.trim().is_empty() && profile.pre_launch_delay_ms > 0 {
                 std::thread::sleep(std::time::Duration::from_millis(
                     profile.pre_launch_delay_ms as u64,
                 ));
+            }
+            if !audio_is_per_app && !profile.audio_output_on_launch.trim().is_empty() {
+                let _ = run_hook_command(&profile.audio_output_on_launch, base_dir);
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+
+            // If this profile has NO custom audio device, clear any stale persisted Windows
+            // routing for this scrcpy.exe so it cleanly uses Windows default audio.
+            let scrcpy_suffix = scrcpy
+                .to_string_lossy()
+                .replace('/', "\\");
+            let suffix_key = scrcpy_suffix
+                .split('\\')
+                .rev()
+                .take(4)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>()
+                .join("\\");
+            if profile.audio_device_id.trim().is_empty() && !audio_is_per_app {
+                crate::audio::clear_persisted_app_audio_for_exe(&suffix_key);
             }
 
             let args = build_scrcpy_args(profile, base_dir);
@@ -396,6 +432,26 @@ pub fn launch_profile(cfg: &AppConfig, profile: &Profile, base_dir: &Path) -> Re
             let mut child = cmd
                 .spawn()
                 .map_err(|e| format!("scrcpy.exe başlatılamadı: {}", e))?;
+            let pid = child.id();
+
+            // Run per-app audio routing IMMEDIATELY (0ms, BEFORE apply_window_aumid_for_child
+            // waits for the window and BEFORE SDL2 opens its audio device!).
+            let svv_reset_cmd = if !audio_is_per_app
+                && profile.audio_device_id.trim().is_empty()
+                && profile.audio_output_on_launch.trim().is_empty()
+            {
+                find_svv_exe_in_config(cfg).map(|svv_exe| {
+                    format!("\"{}\" /SetAppDefault DefaultRenderDevice all {}", svv_exe, pid)
+                })
+            } else {
+                None
+            };
+            if audio_is_per_app {
+                let _ = run_hook_command(&profile.audio_output_on_launch, base_dir);
+            } else if let Some(ref reset_cmd) = svv_reset_cmd {
+                let _ = run_hook_command(reset_cmd, base_dir);
+            }
+
             #[cfg(windows)]
             crate::jumplist::apply_window_aumid_for_child(
                 &mut child,
@@ -405,24 +461,44 @@ pub fn launch_profile(cfg: &AppConfig, profile: &Profile, base_dir: &Path) -> Re
 
             // Native zero-dependency per-app audio routing (no external exe needed!)
             if !profile.audio_device_id.trim().is_empty() {
-                let pid = child.id();
                 let dev_id = profile.audio_device_id.clone();
-                let _ = crate::audio::set_app_default_audio_endpoint(pid, &dev_id);
-                std::thread::sleep(std::time::Duration::from_millis(450));
-                let _ = crate::audio::set_app_default_audio_endpoint(pid, &dev_id);
+                if let Err(e) = crate::audio::set_app_default_audio_endpoint(pid, &dev_id) {
+                    let _ = std::fs::write(base_dir.join("audio_debug.log"), format!("{}\n", e));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                if let Err(e) = crate::audio::set_app_default_audio_endpoint(pid, &dev_id) {
+                    let _ = std::fs::write(base_dir.join("audio_debug.log"), format!("{}\n", e));
+                }
             }
 
-            // Per-app audio routing (/SetAppDefault) must run after scrcpy creates its audio session
+            // Re-apply once after window appears (covers slower Wi-Fi audio session creation)
             if audio_is_per_app {
-                std::thread::sleep(std::time::Duration::from_millis(1200));
                 let _ = run_hook_command(&profile.audio_output_on_launch, base_dir);
+            } else if let Some(ref reset_cmd) = svv_reset_cmd {
+                let _ = run_hook_command(reset_cmd, base_dir);
             }
 
             // Post-exit automation: keep tiny launcher alive at 0 CPU until scrcpy exits, then restore
             if !profile.post_exit_cmd.trim().is_empty()
                 || !profile.audio_output_on_exit.trim().is_empty()
+                || !profile.audio_device_id.trim().is_empty()
+                || audio_is_per_app
             {
                 let _ = child.wait();
+                if audio_is_per_app && profile.audio_output_on_exit.trim().is_empty() {
+                    // Derive SoundVolumeView.exe path directly from audio_output_on_launch and
+                    // reset scrcpy.exe to DefaultRenderDevice in real time so audiosrv updates its cache!
+                    if let Some((svv_exe, _)) = split_args_safe(&profile.audio_output_on_launch).split_first() {
+                        let reset_cmd = format!(
+                            "\"{}\" /SetAppDefault DefaultRenderDevice all scrcpy.exe",
+                            svv_exe
+                        );
+                        let _ = run_hook_command(&reset_cmd, base_dir);
+                    }
+                }
+                if !profile.audio_device_id.trim().is_empty() || audio_is_per_app {
+                    crate::audio::clear_persisted_app_audio_for_exe(&suffix_key);
+                }
                 let _ = run_hook_command(&profile.post_exit_cmd, base_dir);
                 let _ = run_hook_command(&profile.audio_output_on_exit, base_dir);
             }

@@ -202,6 +202,7 @@ pub struct Profile {
     pub post_exit_cmd: String,
     pub audio_device_id: String,
     pub audio_device_name: String,
+    pub audio_use_svv: bool,
     pub audio_output_on_launch: String,
     pub audio_output_on_exit: String,
 }
@@ -301,6 +302,7 @@ impl Default for Profile {
             post_exit_cmd: String::new(),
             audio_device_id: String::new(),
             audio_device_name: String::new(),
+            audio_use_svv: false,
             audio_output_on_launch: String::new(),
             audio_output_on_exit: String::new(),
         }
