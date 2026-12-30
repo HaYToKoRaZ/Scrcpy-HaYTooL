@@ -463,17 +463,70 @@ pub fn get_device_snapshot(
         .map(|l| l.trim().to_string())
         .unwrap_or_else(|| "—".to_string());
 
-    let gpu_raw = run_adb_output(
-        cfg,
-        base_dir,
-        &["-s", serial, "shell", "cat", "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage"],
-    )
-    .unwrap_or_default();
-    let gpu_info = if gpu_raw.trim().is_empty() || gpu_raw.to_lowercase().contains("denied") {
-        "Root/vendor erişimi gerektirir".to_string()
-    } else {
-        gpu_raw.trim().to_string()
+    let read_gpu = |use_su: bool| -> String {
+        let busy = if use_su {
+            run_adb_output(
+                cfg,
+                base_dir,
+                &[
+                    "-s",
+                    serial,
+                    "shell",
+                    "su",
+                    "-c",
+                    "cat /sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+                ],
+            )
+        } else {
+            run_adb_output(
+                cfg,
+                base_dir,
+                &[
+                    "-s",
+                    serial,
+                    "shell",
+                    "cat",
+                    "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage",
+                ],
+            )
+        }
+        .unwrap_or_default();
+        let b = busy.trim();
+        if b.is_empty() || b.to_lowercase().contains("denied") || b.to_lowercase().contains("no such") {
+            return String::new();
+        }
+        let freq_raw = if use_su {
+            run_adb_output(
+                cfg,
+                base_dir,
+                &[
+                    "-s",
+                    serial,
+                    "shell",
+                    "su",
+                    "-c",
+                    "cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq",
+                ],
+            )
+            .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        if let Ok(hz) = freq_raw.trim().parse::<u64>() {
+            if hz > 0 {
+                return format!("{} ({} MHz)", b, hz / 1_000_000);
+            }
+        }
+        b.to_string()
     };
+
+    let mut gpu_info = read_gpu(false);
+    if gpu_info.is_empty() {
+        gpu_info = read_gpu(true);
+    }
+    if gpu_info.is_empty() {
+        gpu_info = "Root/vendor erişimi gerektirir".to_string();
+    }
 
     let top_raw = run_adb_output(
         cfg,
